@@ -93,7 +93,7 @@ Unit and integration tests use an isolated in-memory database and no model provi
 | Local Mistral extractions | 2 |
 | Paid model API cost | $0 |
 | Automated tests | 18/18 |
-| Browser flows | 1280×820 and 390×844 passed |
+| Browser flows | 1280×820, 390×844 and two-session group checkout review passed |
 
 [Individual results](reports/eval.json) · [Catalogue audit](reports/provisional-audit.json) · [Earlier baseline](reports/baseline.json)
 

@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "npm run build && npm start",
     "demo": "node --import tsx scripts/demo.ts",
-    "test:browser": "node scripts/browser.mjs",
+    "test:browser": "node scripts/browser.mjs && node scripts/group-browser.mjs",
     "data:sample": "node scripts/provisional.mjs",
     "build": "tsc --noEmit && vite build",
     "start": "tsx src/server.ts",

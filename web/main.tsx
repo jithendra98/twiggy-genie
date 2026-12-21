@@ -399,7 +399,7 @@ function App() {
   };
   const groupOp = async (action: string, data = {}) => {
     const g = await api("group", {
-      gid: group?.gid || invite,
+      gid: group?.gid || invite || undefined,
       action,
       label: nickname.trim() || "Guest",
       ...data,
@@ -1167,6 +1167,11 @@ function App() {
                   </button>
                   <details>
                     <summary>Show invitation QR</summary>
+                    <input
+                      aria-label="Invitation URL"
+                      readOnly
+                      value={location.origin + "/?join=" + group.gid}
+                    />
                     <QRCodeSVG
                       value={location.origin + "/?join=" + group.gid}
                       marginSize={3}
