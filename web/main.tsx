@@ -791,7 +791,7 @@ function App() {
                     )}
                 </article>
               ))}
-              {busy && (
+              {busy && msgs.at(-1)?.user && (
                 <article>
                   {trace.length > 0 && logs(trace)}
                   <div className="bubble">{live || "Checking…"}</div>
