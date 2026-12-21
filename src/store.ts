@@ -174,7 +174,9 @@ export type Line = {
 export type DB = {
   query: (sql: string, params?: any[]) => Promise<{ rows: any[] }>;
 };
-const url = process.env.DATABASE_URL;
+const url =
+  process.env.DATABASE_URL ||
+  (process.env.VERCEL ? process.env.POSTGRES_URL : undefined);
 if (!url && process.env.VERCEL)
   throw Error("Connect the project PostgreSQL database before starting.");
 if (!url) fs.mkdirSync(".local", { recursive: true });
@@ -186,6 +188,9 @@ const pool = url
       connectionTimeoutMillis: 12000,
     })
   : null;
+pool?.on("error", (err) =>
+  console.error("Idle database connection closed", err.name),
+);
 const pg = pool ? null : new PGlite(process.env.PG_DIR || ".local/catalogue");
 export const db: DB = pool || pg!;
 export async function tx<T>(fn: (t: DB) => Promise<T>) {

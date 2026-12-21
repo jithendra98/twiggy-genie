@@ -28,6 +28,7 @@ import { group } from "./groups.ts";
 import { chat } from "./agent.ts";
 export const app = express();
 app.disable("x-powered-by");
+if (process.env.VERCEL) app.set("trust proxy", 1);
 app.use(
   helmet({
     contentSecurityPolicy: {
@@ -66,7 +67,10 @@ app.get("/api/report", (_, res) =>
 );
 app.get("/health", async (_, res) => {
   await db.query("SELECT 1");
-  res.json({ ok: true });
+  res.json({
+    ok: true,
+    revision: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7),
+  });
 });
 app.all("/mcp", remote);
 const auth = z.object({
