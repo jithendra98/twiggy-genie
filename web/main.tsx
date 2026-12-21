@@ -976,6 +976,11 @@ function App() {
                       {metrics.summary.avgTools} calls per task ·{" "}
                       {metrics.summary.p95Ms} ms P95
                     </p>
+                    <small>
+                      {metrics.summary.alternativesVerified} of{" "}
+                      {metrics.summary.alternativesTested} follow-up scenarios
+                      verified separately.
+                    </small>
                     <small>{metrics.summary.scope}</small>
                     {metrics.results
                       .filter((r: any) => !r.pass)

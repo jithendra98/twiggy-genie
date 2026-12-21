@@ -45,6 +45,7 @@ app.use((req, res, next) => {
   if (
     origin &&
     origin !== process.env.PUBLIC_URL &&
+    !(process.env.VERCEL && origin === "https://" + req.headers.host) &&
     ![
       "http://localhost:" + req.socket.localPort,
       "http://127.0.0.1:" + req.socket.localPort,
@@ -74,7 +75,10 @@ const auth = z.object({
 });
 const opts = {
   httpOnly: true,
-  secure: process.env.PUBLIC_URL?.startsWith("https") || false,
+  secure:
+    !!process.env.VERCEL ||
+    process.env.PUBLIC_URL?.startsWith("https") ||
+    false,
   sameSite: "lax" as const,
   maxAge: 604800000,
 };
@@ -221,7 +225,13 @@ app.get("/api/events", async (req, res) => {
     }
   }
   const timer = setInterval(tick, 3000);
-  res.on("close", () => clearInterval(timer));
+  const cutoff = process.env.VERCEL
+    ? setTimeout(() => res.end(), 45000)
+    : undefined;
+  res.on("close", () => {
+    clearInterval(timer);
+    clearTimeout(cutoff);
+  });
   await tick();
 });
 const weatherCache = new Map<string, { at: number; value: any }>();
@@ -265,7 +275,7 @@ app.post("/api/chat", async (req, res) => {
     const result = await chat(uid, token, base, text, send);
     for (const word of result.text.match(/\S+\s*/g) || []) {
       send({ delta: word });
-      if (process.env.STREAM_DELAY !== "0")
+      if (!process.env.VERCEL && process.env.STREAM_DELAY !== "0")
         await new Promise((r) => setTimeout(r, 16));
     }
     send({ result });

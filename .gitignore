@@ -5,6 +5,7 @@ data/*
 !data/README.md
 .local/
 dist/
+server-build/
 *.log
 coverage/
 test-results/

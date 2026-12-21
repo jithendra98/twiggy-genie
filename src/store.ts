@@ -175,8 +175,17 @@ export type DB = {
   query: (sql: string, params?: any[]) => Promise<{ rows: any[] }>;
 };
 const url = process.env.DATABASE_URL;
+if (!url && process.env.VERCEL)
+  throw Error("Connect the project PostgreSQL database before starting.");
 if (!url) fs.mkdirSync(".local", { recursive: true });
-const pool = url ? new Pool({ connectionString: url }) : null;
+const pool = url
+  ? new Pool({
+      connectionString: url,
+      max: 5,
+      idleTimeoutMillis: 8000,
+      connectionTimeoutMillis: 12000,
+    })
+  : null;
 const pg = pool ? null : new PGlite(process.env.PG_DIR || ".local/catalogue");
 export const db: DB = pool || pg!;
 export async function tx<T>(fn: (t: DB) => Promise<T>) {
@@ -200,8 +209,27 @@ export async function close() {
 export async function init() {
   const sql = fs.readFileSync("src/schema.sql", "utf8");
   if (pg) await pg.exec(sql);
-  else await db.query(sql);
   await tx(async (t) => {
+    if (pool) {
+      await t.query("SELECT pg_advisory_xact_lock(941390)");
+      await t.query(sql);
+      await t.query(
+        "CREATE TABLE IF NOT EXISTS catalogue_versions (key text PRIMARY KEY)",
+      );
+      const fingerprint = hash(JSON.stringify([restaurants, dishes]));
+      if (
+        (
+          await t.query("SELECT key FROM catalogue_versions WHERE key=$1", [
+            fingerprint,
+          ])
+        ).rows.length
+      )
+        return;
+      await t.query("DELETE FROM catalogue_versions");
+      await t.query("INSERT INTO catalogue_versions VALUES ($1)", [
+        fingerprint,
+      ]);
+    }
     for (const [name, items] of [
       ["restaurants", restaurants],
       ["dishes", dishes],

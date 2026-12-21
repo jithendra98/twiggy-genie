@@ -1,3 +1,4 @@
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -13,6 +14,18 @@ export async function remote(req: Request, res: Response) {
     res.set("Allow", "POST").sendStatus(405);
     return;
   }
+  const svc = serverFor(uid);
+  const transport = new StreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  res.on("close", () => {
+    void svc.close();
+  });
+  await svc.connect(transport);
+  await transport.handleRequest(req, res, req.body);
+}
+function serverFor(uid: string) {
   const svc = new McpServer({ name: "twiggy", version: "1.0.0" });
   for (const [k, tool] of Object.entries(tools)) {
     svc.registerTool(
@@ -42,18 +55,17 @@ export async function remote(req: Request, res: Response) {
       },
     );
   }
-  const transport = new StreamableHTTPServerTransport({
-    sessionIdGenerator: undefined,
-    enableJsonResponse: true,
-  });
-  res.on("close", () => {
-    void svc.close();
-  });
-  await svc.connect(transport);
-  await transport.handleRequest(req, res, req.body);
+  return svc;
 }
 export async function connect(base: string, token: string) {
   const client = new Client({ name: "genie", version: "1.0.0" });
+  if (process.env.VERCEL || process.env.MCP_LOCAL_PAIR) {
+    const svc = serverFor(await authenticate(token));
+    const [local, remote] = InMemoryTransport.createLinkedPair();
+    await svc.connect(remote);
+    await client.connect(local);
+    return client;
+  }
   await client.connect(
     new StreamableHTTPClientTransport(new URL("/mcp", base), {
       requestInit: { headers: { Authorization: "Bearer " + token } },

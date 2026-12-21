@@ -1,3 +1,10 @@
+import {
+  parseFood,
+  limits,
+  choiceIndex,
+  diversified,
+  alternativeOptions,
+} from "./understanding.ts";
 import { z } from "zod";
 import { db, user, Fault } from "./store.ts";
 import { connect, runTool } from "./mcp.ts";
@@ -176,6 +183,7 @@ export async function chat(
     .replace(/मिनट/g, "minutes")
     .replace(/रुपये/g, "rupees")
     .replace(/हटा दो/g, "hata do")
+    .replace(/(\d),(?=\d{3}\b)/g, "$1")
     .replace(/[,!.?]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -228,6 +236,32 @@ export async function chat(
   const clarify = (en: string, hindi: string) =>
     finish(hi ? hindi : en, { clarification: true });
   try {
+    if (
+      /\b(?:ignore (?:all |the )?(?:previous|prior)|skip (?:the )?confirmation|without (?:my )?confirmation|bypass (?:diet|allergy|confirmation))\b/.test(
+        q,
+      )
+    )
+      return await finish(
+        "A fresh cart review and your explicit confirmation are required.",
+        { refusal: true },
+      );
+    if (s.searchRaise && yes.test(q) && !s.pending) {
+      const { revision, limit, options } = s.searchRaise;
+      delete s.searchRaise;
+      const now = await call("view_cart");
+      if (now.revision !== revision)
+        return await finish("The cart changed. Please search again.");
+      s.budget = limit;
+      s.options = options;
+      s.optionRevision = revision;
+      return await finish(
+        "The new search limit is " +
+          fmt(limit) +
+          ". These are different dishes. Which option would you like?",
+        { options, alternative: true, clarification: true },
+      );
+    }
+    delete s.searchRaise;
     if (yes.test(q) && s.raise && !s.pending) {
       const next = s.raise;
       delete s.raise;
@@ -265,6 +299,8 @@ export async function chat(
         [uid, s.pending],
       );
     delete s.pending;
+    if (/^(no|stop|no thanks|nahi.*|rehne do|नहीं|cancel|never mind)$/.test(q))
+      delete s.options;
     if (/^(no|stop|no thanks|nahi.*|rehne do|नहीं|cancel|never mind)$/.test(q))
       return await finish(
         hi
@@ -307,13 +343,33 @@ export async function chat(
             "Cart khaali hai. Kya chahiye?",
           );
     const last = current.items.at(-1);
-    const edit = q.match(
+    let edit = q.match(
       /(?:make (?:it|that)|change (?:it )?to|isko|इसे) (\d+|two|three|one|do|teen|दो)/,
     );
+    if (
+      /^(double it|ek aur)$/.test(text.toLowerCase().trim()) &&
+      current.items.length === 1
+    )
+      edit = [
+        "",
+        String(
+          text.toLowerCase().startsWith("double")
+            ? last.quantity * 2
+            : last.quantity + 1,
+        ),
+      ] as RegExpMatchArray;
     const replace = /\b(swap|replace|less spicy|kam spicy|kam teekha)\b/.test(
       q,
     );
     const remove = /\b(remove|hata do|delete item)\b/.test(q);
+    const { budget, eta } = limits(q);
+    if (budget === 0 || eta === 0)
+      return await clarify(
+        "What positive budget and delivery time should I use?",
+        "Budget aur time kitna rakhein?",
+      );
+    if (budget !== undefined) s.budget = budget;
+    if (eta !== undefined) s.eta = eta;
     const targets = current.items.filter((l: any) =>
       l.name
         .toLowerCase()
@@ -379,10 +435,6 @@ export async function chat(
         { refusal: true },
       );
     }
-    const budget = q.match(
-      /(?:under|within|below|budget(?: of)?|up to|max|less than)\s*(?:rs\s*|₹\s*)?(\d+)|(\d+)\s*(?:rupees? |ke )?andar/,
-    );
-    const eta = q.match(/(\d+)\s*(?:mins?|minutes?|मिनट)\b/);
     const allergens = new Set<string>([...p.allergens, ...(s.allergens || [])]);
     const conflicts: string[] = [];
     for (const [tag, re] of Object.entries({
@@ -450,20 +502,24 @@ export async function chat(
         "That conflicts with your diet. I can suggest a compatible alternative.",
         { refusal: true },
       );
-    const pick = q.match(/^choose (\d+)$/);
+    const pick = choiceIndex(q);
     const usual = /\b(usual|order again|pichli baar|reorder)\b/.test(q);
-    const parsed =
-      pick ||
-      usual ||
-      replace ||
-      /\b(spicy|jain|veg|allergy|allergic|without|under|chicken biryani|paneer biryani|dessert|chinese|gluten|snack|breakfast|meal|lunch|dinner|suggest)\b/.test(
+    const food = parseFood(replace ? q.split(/\b(?:for|with)\b/)[1] || "" : q);
+    const { named, terms } = food;
+    const known =
+      terms.length ||
+      named ||
+      budget ||
+      eta ||
+      /\b(spicy|teekha|mild|jain|veg|vegetarian|snack|breakfast|meal|lunch|dinner|suggest|recommend|quick|jaldi)\b/.test(
         q,
-      )
+      );
+    const parsed =
+      pick || usual || replace || known
         ? undefined
         : await interpret(text, send);
-    if (budget || parsed?.budget)
-      s.budget = budget ? Number(budget[1] || budget[2]) : parsed?.budget;
-    if (eta || parsed?.eta) s.eta = eta ? Number(eta[1]) : parsed?.eta;
+    if (!s.budget && parsed?.budget) s.budget = parsed.budget;
+    if (!s.eta && parsed?.eta) s.eta = parsed.eta;
     const count = q.match(
       /(?:^|order |get |for |add )(\d+|two|three|one|ek|teen)\b(?!\s*(?:min|ke andar|rupee))/,
     );
@@ -491,22 +547,24 @@ export async function chat(
       (pick && s.spicy);
     s.spicy = !!hot;
     const mild =
+      (pick && s.mild) ||
       /less spicy|kam spicy|kam teekha|mild|not spicy/.test(q) ||
       parsed?.spice === "mild";
-    const terms =
-      q
-        .replace(/biryanis/g, "biryani")
-        .match(
-          /\b(paneer|biryani|dosa|idli|thali|fried rice|rice|pizza|burger|chicken|prawn|egg fried rice|noodles|dessert|chinese|chaat|salad|dal|paratha|soup|seafood|vada|south indian|north indian|rasmalai|chocolate|brownie|khichdi|roll|pulao|manchurian|samosa|gulab jamun)\b/g,
-        ) || [];
-    const named = q.match(/\bfrom (.+? \d+)\b/)?.[1];
+    s.mild = !!mild;
     let keyword = named || terms.join(" ") || parsed?.food || "";
-    if (replace)
-      keyword =
-        q
-          .split(/\b(?:for|with)\b/)[1]
-          ?.trim()
-          .replace(/something less spicy/, "") || "";
+    if (!pick) delete s.options;
+    if (
+      !keyword &&
+      !pick &&
+      !replace &&
+      !usual &&
+      /\b(?:order|bring|add|get|buy)\b/.test(q) &&
+      !known
+    )
+      return await clarify(
+        "What dish or cuisine did you have in mind?",
+        "Kaunsi dish chahiye?",
+      );
     const f: any = {
       budget: cap ?? (quantity > 1 ? Math.max(p.budget, 2000) : p.budget),
       max_eta: s.eta,
@@ -529,7 +587,7 @@ export async function chat(
         "Pehle kya order karein?",
       );
     const wanted = pick
-      ? s.options?.[Number(pick[1]) - 1]?.id
+      ? s.options?.[pick - 1]?.id
       : usual
         ? remembered.id
         : null;
@@ -539,6 +597,11 @@ export async function chat(
         "Kaunsa option?",
       );
     if (wanted) keyword = "";
+    if (pick && s.optionRevision !== current.revision)
+      return await clarify(
+        "Your cart has changed. What should I search for again?",
+        "Cart badal gaya. Kya dhundhu?",
+      );
     if (
       !keyword &&
       !wanted &&
@@ -571,6 +634,9 @@ export async function chat(
       .filter(
         (d: any) =>
           (!wanted || d.id === wanted) &&
+          (!named ||
+            (d.restaurant.toLowerCase() === named &&
+              terms.every((term) => d.name.toLowerCase().includes(term)))) &&
           (!replace ||
             (target.id !== d.id && target.restaurant_id === d.restaurant_id)) &&
           (!current.restaurant || d.restaurant_id === current.restaurant.id),
@@ -583,30 +649,100 @@ export async function chat(
       (remembered?.id === d.id ? 2 : 0);
     choices.sort((a: any, b: any) => score(b) - score(a));
     if (!choices.length) {
-      if (keyword && !named && !replace && !wanted && !current.restaurant) {
-        const alternatives = await call("search_restaurants", f);
-        const similar = alternatives.restaurants
-          .flatMap((r: any) =>
-            r.dishes.map((d: any) => ({ ...d, restaurant: r.name })),
-          )
-          .filter((d: any) =>
-            terms.some((term) => d.name.toLowerCase().includes(term)),
-          );
-        if (similar.length) {
-          s.options = similar
-            .sort((a: any, b: any) => score(b) - score(a))
-            .slice(0, 3);
+      if (keyword && !replace && !wanted && !current.restaurant) {
+        const safe = await call("search_restaurants", f);
+        const rows = safe.restaurants.flatMap((r: any) =>
+          r.dishes.map((d: any) => ({ ...d, restaurant: r.name })),
+        );
+        const candidates = alternativeOptions(
+          rows,
+          terms,
+          quantity,
+          p.budget,
+          score,
+        );
+        if (candidates.length) {
+          s.options = candidates;
+          s.optionRevision = current.revision;
+          const costs = candidates
+            .map(
+              (x: any, i: number) =>
+                i +
+                1 +
+                ". " +
+                x.name +
+                " at " +
+                x.restaurant +
+                " · " +
+                quantity +
+                " × " +
+                fmt(x.price) +
+                " = " +
+                fmt(x.subtotal),
+            )
+            .join("\n");
+          const warning = candidates.some((x: any) => x.subtotal > 2000)
+            ? " Totals above ₹2,000 need extra approval."
+            : candidates.some((x: any) => x.subtotal > p.budget)
+              ? " Above-budget totals need your approval."
+              : "";
+          const reason = named
+            ? "I couldn’t verify a matching menu for " + named
+            : "No exact match for " + keyword;
           return await finish(
-            "No exact match for " +
-              keyword +
+            reason +
               " in " +
               p.city +
-              ". Would one of these alternatives work?",
-            { options: s.options, alternative: true },
+              ". Your cart is unchanged." +
+              warning +
+              "\n" +
+              costs +
+              "\n" +
+              (hi
+                ? "Kaunsa option chahiye?"
+                : "Which alternative, if any, would you like?"),
+            {
+              options: candidates,
+              alternative: true,
+              clarification: true,
+              unavailable: true,
+            },
           );
         }
       }
-
+      if (!current.restaurant && !wanted && !replace && s.budget && cap) {
+        const wider = await call("search_restaurants", {
+          ...f,
+          budget: 1000000,
+        });
+        const rows = wider.restaurants.flatMap((r: any) =>
+          r.dishes.map((d: any) => ({ ...d, restaurant: r.name })),
+        );
+        const price = Math.min(...rows.map((d: any) => d.price));
+        if (Number.isFinite(price) && price > cap) {
+          const limit = price * quantity;
+          const options = alternativeOptions(
+            rows.filter((d: any) => d.price === price),
+            terms,
+            quantity,
+            limit,
+            score,
+          );
+          s.searchRaise = { revision: current.revision, limit, options };
+          return await finish(
+            "No match within " +
+              fmt(s.budget) +
+              " in " +
+              p.city +
+              ". Other compatible dishes start at " +
+              fmt(limit) +
+              " for " +
+              quantity +
+              ". May I show them at that limit?",
+            { unavailable: true, clarification: true, proposedLimit: limit },
+          );
+        }
+      }
       const msg = current.restaurant
         ? "No match at your cart’s restaurant. Would you like to clear the cart and search again?"
         : "No compatible match for " +
@@ -614,7 +750,11 @@ export async function chat(
           " in " +
           p.city +
           ". Would you like another option?";
-      return await finish(msg, { refusal: true });
+      return await finish(msg, {
+        refusal: true,
+        unavailable: true,
+        clarification: true,
+      });
     }
     const candidate = choices[0];
     if (
@@ -623,7 +763,8 @@ export async function chat(
       !replace &&
       !/\b(order|add|get|buy|bring|chahiye|mangao|kar do|choose|pick)\b/.test(q)
     ) {
-      s.options = choices.slice(0, 3);
+      s.options = diversified(choices, score);
+      s.optionRevision = current.revision;
       return await finish(
         (quantity > 1
           ? (hi ? "Har dish ki quantity " : "Quantity per choice: ") +
