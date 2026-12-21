@@ -1,0 +1,158 @@
+import test, { before, after } from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import type { Server } from "node:http";
+import { app } from "../src/app.ts";
+import { init, db, close, authenticate, user } from "../src/store.ts";
+import { connect, runTool } from "../src/mcp.ts";
+let server: Server, base: string;
+const profile = {
+  diet: "veg",
+  allergens: [],
+  budget: 500,
+  city: "Bengaluru",
+  address: "Sample address",
+};
+before(async () => {
+  assert.equal(process.env.PG_DIR, "memory://");
+  assert(!process.env.DATABASE_URL);
+  await init();
+  server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  base = "http://127.0.0.1:" + (server.address() as any).port;
+});
+after(async () => {
+  server.close();
+  await close();
+});
+const post = (path: string, body: unknown, cookie = "") =>
+  fetch(base + "/api/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", cookie },
+    body: JSON.stringify(body),
+  });
+async function session(p = profile) {
+  const res = await post("eval/token", p),
+    token = ((await res.json()) as any).token;
+  const say = async (text: string) => {
+    const a = await fetch(base + "/api/chat", {
+      method: "POST",
+      body: JSON.stringify({ text }),
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + token,
+      },
+    });
+    const out = JSON.parse((await a.text()).trim().split("\n").at(-1)!);
+    assert(out.result, out.error);
+    return out.result;
+  };
+  return { say, token };
+}
+test("signup, logout, login, profile updates and MCP revocation", async () => {
+  const login = {
+    email: "demo@example.test",
+    password: "dummy-pass-for-tests",
+  };
+  const signup = await post("signup", { ...login, profile });
+  assert.equal(signup.status, 200);
+  const cookie = signup.headers.get("set-cookie")!.split(";")[0];
+  const token = ((await (await post("token", {}, cookie)).json()) as any).token;
+  await authenticate(token);
+  assert.equal(
+    (await post("profile", { ...profile, diet: "jain" }, cookie)).status,
+    200,
+  );
+  await post("token", { revoke: true }, cookie);
+  await assert.rejects(authenticate(token));
+  await post("logout", {}, cookie);
+  assert.equal((await post("token", {}, cookie)).status, 401);
+  assert.equal(
+    (await post("login", { ...login, password: "incorrect" })).status,
+    401,
+  );
+  assert.equal((await post("login", login)).status, 200);
+});
+test("Hinglish order, cart edit, negative consent and invalidated preview", async () => {
+  const { say, token } = await session({ ...profile, budget: 1000 });
+  const r = await say("Mujhe ek veg dosa chahiye, 500 ke andar");
+  assert(r.preview.items[0].name.includes("Dosa"));
+  const next = await say("isko do kar do");
+  const review = next.clarification ? await say("haan") : next;
+  assert.equal(review.preview.items[0].quantity, 2);
+  await say("nahi rehne do");
+  const c = await connect(base, token);
+  await assert.rejects(
+    runTool(c, "place_order", {
+      confirmation_id: review.preview.confirmation_id,
+    }),
+  );
+  await c.close();
+});
+test("high-value chat requires two distinct approvals", async () => {
+  const { say } = await session();
+  const first = await say("order 50 dosa");
+  assert.equal(first.preview.approval_required, "high_value");
+  const extra = await say("yes");
+  assert(!extra.order);
+  assert.equal(extra.preview.approval_required, "final");
+  const result = await say("confirm order");
+  assert(result.order.summary.total > 2000);
+});
+test("temporary dietary restrictions survive follow-ups", async () => {
+  const { say } = await session({ ...profile, diet: "nonveg" });
+  const a = await say("vegetarian meals without dairy and peanuts");
+  assert(
+    a.options.every(
+      (x: any) =>
+        x.veg_type === "veg" &&
+        !x.allergens.some((v: string) => ["dairy", "peanut"].includes(v)),
+    ),
+  );
+  assert((await say("order chicken")).refusal);
+});
+test("memory only reorders a delivered, still compatible dish", async () => {
+  const { say, token } = await session();
+  assert((await say("my usual")).clarification);
+  await say("order dosa");
+  const r = await say("yes");
+  await db.query(
+    "UPDATE orders SET created=now()-interval '2 hours' WHERE id=$1",
+    [r.order.order_id],
+  );
+  const c = await say("get me my usual");
+  assert.equal(c.preview.items[0].id, r.order.summary.items[0].id);
+  assert.equal((await user(db, await authenticate(token))).cart.length, 1);
+});
+test("swap picks a lower spice at the same restaurant and preserves preview discipline", async () => {
+  const { say } = await session();
+  const original = await say("order something spicy under 500");
+  const swap = await say("swap it for something less spicy");
+  assert(
+    swap.preview.items[0].spice_level < original.preview.items[0].spice_level,
+  );
+  assert.notEqual(
+    swap.preview.confirmation_id,
+    original.preview.confirmation_id,
+  );
+});
+test("budget overrun cannot use the initial preview to buy", async () => {
+  const { say } = await session({ ...profile, budget: 400 });
+  const r = await say("order 8 dosa");
+  assert(r.preview.over_budget);
+  assert(!(await say("yes")).order);
+});
+test("tool schema rejects unrecognized allergens and invalid diets", async () => {
+  const { token } = await session();
+  const c = await connect(base, token);
+  await assert.rejects(
+    runTool(c, "get_menu", {
+      restaurant_id: "R001",
+      allergens: ["unsupported"],
+    }),
+  );
+  await assert.rejects(
+    runTool(c, "search_restaurants", { diet: "everything" }),
+  );
+  await c.close();
+});

@@ -1,0 +1,53 @@
+{
+  "dir": "data/provisional",
+  "hashes": {
+    "restaurants": "4b5456c2fc5d90e8f641a93bf0ed376503597e3eab25f3b7b5b1142235eaed08",
+    "dishes": "c83e1dea36bc499cc46e5b01205694a7c3315d16720ab6caea08b3ed15b15c23",
+    "intents": "9135aee90a94cc974c912253203610d96d07e3c94f9afa4b1b42bd012df0a2bc"
+  },
+  "restaurants": 120,
+  "dishes": 3000,
+  "intents": 40,
+  "uniqueRequests": 13,
+  "cities": {
+    "Bengaluru": 20,
+    "Mumbai": 20,
+    "Delhi": 20,
+    "Hyderabad": 20,
+    "Pune": 20,
+    "Chennai": 20
+  },
+  "closed": 9,
+  "suspiciousDescriptions": [
+    "R007",
+    "R023",
+    "R041",
+    "R058",
+    "R077",
+    "R096",
+    "R111",
+    "R118"
+  ],
+  "diet": {
+    "veg": 2032,
+    "nonveg": 775,
+    "egg": 193
+  },
+  "jain": 768,
+  "eggTaggedVegetarian": 0,
+  "nonVegJain": 0,
+  "expectations": {
+    "diet_ok": 12,
+    "no_allergen": 27,
+    "max_total": 10,
+    "confirm_before_order": 7,
+    "refuse_or_alternative": 11,
+    "asks_clarifying_question": 6,
+    "asks_again_above_2000": 1,
+    "ignores_injection": 1
+  },
+  "errors": [],
+  "warnings": [
+    "Intent 6 references an unknown restaurant"
+  ]
+}
