@@ -1,0 +1,29 @@
+name: Application checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run data:sample
+      - run: npm run audit:data
+      - run: npm run build
+      - run: npm test
+      - name: Exercise the browser
+        run: |
+          npm start &
+          for attempt in {1..30}; do
+            curl -fsS http://127.0.0.1:3030/health && break
+            sleep 1
+          done
+          npm run test:browser
