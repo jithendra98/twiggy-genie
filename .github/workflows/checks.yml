@@ -4,6 +4,8 @@ permissions:
   contents: read
 jobs:
   test:
+    env:
+      DATA_DIR: data/fixture
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

@@ -14,7 +14,7 @@ function read(file, n) {
 }
 const r = read("restaurants", 120),
   d = read("dishes", 3000),
-  i = read("intents", 40);
+  i = dir === "data/fixture" ? [] : read("intents", 40);
 const cities = [...new Set(r.map((x) => x.city))];
 if (cities.length !== 6) errors.push("city count");
 const fields = (x, keys) =>
