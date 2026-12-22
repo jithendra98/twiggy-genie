@@ -11,3 +11,5 @@ coverage/
 test-results/
 .vercel/
 reports/private*
+reports/local.json
+reports/production.json

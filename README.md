@@ -2,7 +2,9 @@
 
 Food ordering from an MCP client or a React chat interface. Built for India AI Open, AI Engineer · Build. This is a simulated delivery service. No payment or real food order is sent.
 
-**Status** · Local build tested. No hosted service is connected yet. The benchmark uses a [provisional public catalogue](data/README.md). It has not been authenticated against the organizer release.
+[Open Genie](https://twiggy-genie-eta.vercel.app/) · [Live health](https://twiggy-genie-eta.vercel.app/health) · [Submission guide](SUBMISSION.md) · [CI](https://github.com/jithendra98/twiggy-genie/actions)
+
+**Production** runs on Vercel Hobby with Neon Free. Use **Try a demo order** for a fresh session. The catalogue and evaluation use a [provisional participant copy](data/README.md). The organizer archive remains unverified.
 
 ![Genie home with live cart and suggestions](docs/home.png)
 
@@ -12,24 +14,27 @@ Use Node.js 24, npm and a current browser. Start in the repository root.
 
 ```sh
 npm ci
+export DATA_DIR=data/fixture
 npm run data:sample
 npm run audit:data
 npm run build
 npm start
 ```
 
+On PowerShell, replace the export line with `$env:DATA_DIR="data/fixture"`. Set this variable in each shell running the demo or its tests.
+
 Open [the web app](http://127.0.0.1:3030) and choose **Try a demo order**. A fresh demo profile starts in Bengaluru. Use Profile to edit diet, allergens, budget, address or coordinates. Run one server at a time with the embedded database. Ctrl+C closes the database. For an alternative demo with two-minute simulated delivery and a local Ollama server with mistral:latest already installed, replace npm start with `npm run demo`.
 
-The sample command downloads only the three JSON files from the public copy, checks recorded blob identities and stores them in a gitignored folder. Obtain permission before redistributing data. To use the organizer files, follow [the data notes](data/README.md). For a hosted PostgreSQL instance, set DATABASE_URL before startup. All configuration is read from the process environment. See [.env.example](.env.example).
+The sample command creates independent synthetic data for CI and local demonstrations. Its inventory differs from the hosted catalogue. To use the organizer files, follow [the data notes](data/README.md). For a hosted PostgreSQL instance, set DATABASE_URL before startup. All configuration is read from the process environment. See [.env.example](.env.example).
 
 ## Connect via MCP
 
-The service listens on **http://127.0.0.1:3030/mcp** using Streamable HTTP. A remotely hosted assistant requires a reachable HTTPS base URL. Local MCP Inspector and the SDK work directly with the loopback address.
+Use **https://twiggy-genie-eta.vercel.app/mcp** with Streamable HTTP. For a local server use `http://127.0.0.1:3030/mcp`. Opening this endpoint with a browser GET does not initialize an MCP session.
 
 Create a fresh evaluation identity with the exact challenge contract. Use one of veg, jain, eggetarian or nonveg.
 
 ```sh
-curl -X POST http://127.0.0.1:3030/api/eval/token \
+curl -X POST https://twiggy-genie-eta.vercel.app/api/eval/token \
   -H 'Content-Type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
@@ -39,13 +44,13 @@ The response is `{"token":"..."}`. In the MCP client set the Authorization heade
 ### Inspector CLI example in PowerShell
 
 ```powershell
-$base = 'http://127.0.0.1:3030'
+$base = 'https://twiggy-genie-eta.vercel.app'
 $auth = Invoke-RestMethod "$base/api/eval/token" -Method Post -ContentType 'application/json' -Body '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 npx @modelcontextprotocol/inspector --cli "$base/mcp" --transport http --header "Authorization: Bearer $($auth.token)" --method tools/list
 npx @modelcontextprotocol/inspector --cli "$base/mcp" --transport http --header "Authorization: Bearer $($auth.token)" --method tools/call --tool-name view_cart
 ```
 
-Verified locally with [MCP Inspector](https://github.com/modelcontextprotocol/inspector) for all eight tool names and structured view_cart output. The automated SDK tests also execute searches, cart operations, previews, placement, tracking and cancellation over HTTP.
+Verified on the live service with [MCP Inspector](https://github.com/modelcontextprotocol/inspector) for all eight tool names and structured view_cart output. The automated SDK tests also execute searches, cart operations, previews, placement, tracking and cancellation over HTTP.
 
 | Tool | Example input | Effect |
 |---|---|---|
@@ -74,35 +79,48 @@ Select IDs returned by search for the current profile. Search also supports city
 
 ```sh
 npm test
+npm run verify:mcp
 npm run test:browser
+```
+
+Unit and integration tests use isolated in-memory storage. Run the SDK and browser tests against a running server with matching data. Set BASE_URL to change the target. Browser checks require Chrome. The CI workflow uses a synthetic catalogue across six cities. Local tests also cover the provisional snapshot.
+
+For the benchmark, supply the matching private restaurants.json, dishes.json and intents.json in DATA_DIR. The independent demo fixture does not contain challenge prompts. Start the matching service or point BASE_URL at the hosted service for the verified provisional input. Run these commands in a separate shell.
+
+```sh
+export DATA_DIR=data/provisional
+export BASE_URL=https://twiggy-genie-eta.vercel.app
+npm run audit:data
 npm run eval
 ```
 
-Unit and integration tests use an isolated in-memory database and no model provider. Browser and evaluation runs need a live service. Set BASE_URL to override the loopback address. Browser tests use installed Chrome via Playwright. The eval runner creates 40 isolated profiles, sends real chat requests, inspects the resulting carts through the SDK and checks persisted orders. The benchmark covers the initial turn. Follow-up approval, cancellation, multi-turn behavior and concurrency are tested separately. Reports are written to reports/eval.json. Use REPORT_NAME to retain alternate runs.
+Each intent gets a fresh user. The runner streams a chat turn, checks the cart via the MCP SDK and reads persisted orders. When alternatives are offered, it also simulates explicit selection, any extra approval and a final decline. Set REPORT_NAME to retain separate runs. To reproduce the remote SDK audit with the same catalogue run `VERIFY_REPORT=production-mcp npm run verify:mcp`.
 
-### Recorded local run · 21 December 2026
+### Hosted results
+
+Measured on 21 December 2026 against production revision `10f3567`. Latencies cover the full initial streamed chat response from the test client.
 
 | Metric | Result |
 |---|---:|
-| Provisional intent success | 34/40 (85%) |
-| Observed constraint violations | 0 |
-| Mean tool calls | 2.15 |
-| Mean end-to-end chat latency | 958 ms |
-| P50 / P95 | 327 / 489 ms |
-| Slowest case | 18,385 ms |
-| Local Mistral extractions | 2 |
-| Paid model API cost | $0 |
-| Automated tests | 18/18 |
-| Browser flows | 1280×820, 390×844 and two-session group checkout review passed |
+| Strict initial success | 34/40 (85%) |
+| Follow-up alternative flows | 11/11 |
+| Detected constraint violations | 0 |
+| Mean tools per initial turn | 2.2 |
+| Mean chat latency | 365.4 ms |
+| P50 / P95 | 311 / 561 ms |
+| Model API cost | $0 |
+| Local automated tests | 22/22 |
+| Live SDK check groups | 33/33 |
+| Live browser checks | Desktop, mobile and shared order passed |
 
-[Individual results](reports/eval.json) · [Catalogue audit](reports/provisional-audit.json) · [Earlier baseline](reports/baseline.json)
+[Per-case evaluation](reports/eval.json) · [Remote SDK checks](reports/production-mcp.json) · [Catalogue audit](reports/provisional-audit.json)
 
-The recorded run used npm run demo, CPU inference, simulated delivery and streamed replies. Most requests used deterministic rules. The two model calls took much longer than the common path. The baseline used different streaming and model settings, so timings are not comparable. Local cost excludes hardware and electricity. For remote models, set INPUT_PER_M and OUTPUT_PER_M in dollars per million tokens. Missing rates yield null for metered calls.
+The 40 profiles cover 13 unique request texts. Follow-up successes overlap the initial set and are scored separately. Six strict misses remain. Pune lacks paneer biryani (#5). “Spice House 7” is absent and R007 is Dosa Junction 7 (#6). Delhi and Pune lack chicken biryani (#15 and #29). Mumbai and Hyderabad lack desserts (#20 and #34). Genie leaves the cart unchanged while offering alternatives. In Hyderabad, it asks permission before showing different dishes above ₹150. The test suite separately checks injected descriptions and orders above ₹2,000.
 
-Six cases remain unresolved. #5 has no matching Pune paneer biryani. #6 references Spice House 7 while R007 is Dosa Junction 7. #15 and #29 lack the requested chicken biryani. #20 and #34 lack the requested dessert category. Alternatives are kept separate from exact successes. The test suite independently checks high-value approval and absence of injection strings across all 120 menus. These results are not a hidden-test score or a prediction of contest points.
+Production uses deterministic catalogue parsing and ranking. Optional local Ollama or hosted tool-calling adapters require configuration. No model calls occurred in the hosted benchmark. Costs exclude hardware. For metered models set INPUT_PER_M and OUTPUT_PER_M in dollars per million tokens. These results cannot predict private judging.
 
 ## Deployment
 
-Build a single Node service using `npm ci && npm run build`. Provision the permitted data directory before startup, set DATA_DIR, HOST=0.0.0.0, PORT, PUBLIC_URL to the exact HTTPS origin, and DATABASE_URL for persistent PostgreSQL. Run `npm start`. The Dockerfile expects a mounted data directory. It excludes local credentials, databases and data from the image. Verify GET /health, POST /api/eval/token and the public /mcp endpoint from a separate client. Keep streaming responses unbuffered and configure TLS and rate limits at the edge. No hosted URL has been verified.
+The live project uses [vercel.json](vercel.json) and a Node function with production-only PostgreSQL credentials. Builds read the seeded Neon catalogue and verify its digest. Never expose DATABASE_URL in frontend variables. For an independent deployment, first seed a fresh database by starting the standalone service with the permitted DATA_DIR and DATABASE_URL. A different catalogue requires reviewing and updating the production digest in scripts/catalogue.mjs. Deploy from a clean checkout. Protect the public origin with HTTPS and verify /health, the token contract and /mcp.
 
 See [architecture](ARCHITECTURE.md), [walkthrough](WALKTHROUGH.md) and [source data notes](data/README.md).

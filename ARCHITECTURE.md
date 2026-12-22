@@ -10,7 +10,7 @@ flowchart LR
   G -->|intent slots| L[Optional local or hosted model]
   G --> C[Official MCP client]
   E -->|UI tool buttons| C
-  C -->|Streamable HTTP| M[Official MCP server]
+  C -->|HTTP locally or linked transport on Vercel| M[Official MCP server]
   M --> B[Commerce service]
   E -->|Commerce endpoints| B
   E -->|Order updates| W
@@ -20,12 +20,12 @@ flowchart LR
 
 The React frontend and Express service share one origin. The service hosts stateless Streamable HTTP at /mcp. Each POST authenticates a bearer token and creates a request-local transport. The SDK returns JSON over Streamable HTTP. The optional server-initiated MCP GET stream is disabled. The separate /api/events stream carries order updates.
 
-Commerce operations are shared between MCP and /api/commerce/:name. The web agent uses the SDK over loopback HTTP for catalogue, cart and order operations. The website's /api/tools/:name proxy uses the same client. Profile, authentication, conversation state, history, weather and collaborative sessions have dedicated application endpoints.
+Commerce operations are shared between MCP and /api/commerce/:name. The web agent uses the official SDK over loopback HTTP locally. On Vercel an in-process SDK transport pair connects each request to the same MCP server factory with the authenticated identity. This avoids a public HTTP round trip for each tool call. External assistants always use bearer-authenticated Streamable HTTP. The website's /api/tools/:name proxy uses the same client. Profile, authentication, conversation state, history, weather and collaborative sessions have dedicated application endpoints.
 
 ## Storage and identity
 
-- Local development uses PGlite with a single writer. DATABASE_URL selects a PostgreSQL connection pool using the same SQL. Stop local development with Ctrl+C and allow the service to close. Never share an embedded database directory between processes.
-- User email is unique. Passwords use salted scrypt. Access tokens contain random opaque values. Only SHA-256 digests, user, type and expiry are stored. Browser sessions use an HttpOnly SameSite cookie. PUBLIC_URL with HTTPS enables Secure cookies and sets the allowed public origin. Token management and profile edits require the matching session.
+- Local development uses PGlite with a single writer. On Vercel, DATABASE_URL or the POSTGRES_URL fallback selects a PostgreSQL connection pool using the same SQL. Stop local development with Ctrl+C and allow the service to close. Never share an embedded database directory between processes.
+- User email is unique. Passwords use salted scrypt. Access tokens contain random opaque values. Only SHA-256 digests, user, type and expiry are stored. Browser sessions use an HttpOnly SameSite cookie. Vercel enables Secure cookies and allows the HTTPS host origin. A standalone HTTPS server uses PUBLIC_URL. Token management and profile edits require the matching session.
 - Evaluation creates a fresh user and isolated bearer token without email. Demo sessions do not have a password. These expire after seven days. Long-lived deployments need retention and cleanup policies for test rows.
 - Catalogue JSON is parsed into allowlisted typed objects, seeded into restaurants and dishes, and indexed in memory for read operations. Untrusted descriptions are discarded. Catalogue changes require a restart. No untrusted data supplies tool names, credentials or approval state.
 - Users own a versioned JSONB cart, profile and conversation slots. Orders reference the owner and a unique consumed preview and retain immutable item, address, total and ETA snapshots. Groups and members are separate tables. Invitations use random six-hour links. Each guest can edit only their items. A host lock creates a cart with contributor attribution. The host's restrictions apply to the whole cart as well as each contributor's restrictions to their items.
@@ -71,4 +71,6 @@ The lifecycle is derived from persisted timestamps. Acceptance, preparation, dis
 
 ## Operational limits
 
-Use one Node process for this demo. Multiple replicas would need shared conversation serialization, shared rate limits, a stable simulator schedule and database-backed catalogue refresh. Public deployments require an HTTPS endpoint, persistent PostgreSQL and a permitted dataset. The free local model is not available to remote servers automatically. The local integration and browser results do not measure hosted performance.
+The hosted demo uses Vercel Hobby and Neon Free. Static files come from the Vite build. A Node function handles /health, /api/* and /mcp. The build reads allowlisted restaurant and dish fields from the already seeded Neon catalogue and verifies the snapshot digest. No raw intent file is deployed. Schema and seed initialization run on service startup. Event streams close after 45 seconds on Vercel to allow browser reconnection. Cold starts and database wake-up can affect latency.
+
+Cart writes and checkout use database transactions across instances. Conversation serialization and rate limits are per process. Keep one active chat per profile. Multiple simultaneous chats could overwrite conversation preferences. A scaled deployment would need shared sequencing and rate limits, retention policies and monitoring. The hosted demo uses deterministic language parsing and ranking. The optional model adapter requires separate configuration.
