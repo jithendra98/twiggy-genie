@@ -135,7 +135,25 @@ async function interpret(text: string, send: (o: any) => void, oidc?: string) {
           tool_choice: "required",
         }),
       });
-      if (!response.ok) continue;
+      if (!response.ok) {
+        if (oidc) {
+          const body: any = await response.json().catch(() => ({}));
+          const reason = String(body.error?.code || body.error?.type || "");
+          const category = /^[a-z_]{3,45}$/.test(reason)
+            ? reason
+            : "unavailable";
+          send({
+            notice:
+              "AI search " +
+              response.status +
+              " (" +
+              category +
+              "). Continuing with local search.",
+          });
+          return;
+        }
+        continue;
+      }
       const data: any = await response.json();
       send({
         usage: {
@@ -148,7 +166,14 @@ async function interpret(text: string, send: (o: any) => void, oidc?: string) {
       const fn = data.choices[0].message.tool_calls[0].function;
       if (fn.name === "search_restaurants")
         return intent.parse(JSON.parse(fn.arguments));
-    } catch {
+    } catch (e) {
+      if (oidc)
+        send({
+          notice:
+            e instanceof Error && e.name === "TimeoutError"
+              ? "AI search timed out."
+              : "Could not validate AI search results.",
+        });
       continue;
     }
   }
