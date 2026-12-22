@@ -30,3 +30,4 @@ jobs:
           done
           npm run verify:mcp
           npm run test:browser
+          npm run test:bonus

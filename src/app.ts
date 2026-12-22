@@ -276,11 +276,20 @@ app.post("/api/chat", async (req, res) => {
   });
   const send = (o: unknown) => res.write(JSON.stringify(o) + "\n");
   try {
-    const result = await chat(uid, token, base, text, send);
-    for (const word of result.text.match(/\S+\s*/g) || []) {
-      send({ delta: word });
-      if (!process.env.VERCEL && process.env.STREAM_DELAY !== "0")
-        await new Promise((r) => setTimeout(r, 16));
+    const oidc =
+      req.body.useAI === true && process.env.VERCEL
+        ? req.header("x-vercel-oidc-token") || process.env.VERCEL_OIDC_TOKEN
+        : undefined;
+    if (req.body.useAI === true && !oidc)
+      send({ notice: "Cloud AI unavailable. Using local search." });
+    const result = await chat(uid, token, base, text, send, oidc);
+    const chunks = result.text.match(/(?:\S+\s*){1,4}/g) || [];
+    for (const chunk of chunks) {
+      send({ delta: chunk });
+      if (process.env.STREAM_DELAY !== "0")
+        await new Promise((r) =>
+          setTimeout(r, Math.min(26, Math.ceil(350 / chunks.length))),
+        );
     }
     send({ result });
   } catch (e) {

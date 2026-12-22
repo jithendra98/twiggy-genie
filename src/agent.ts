@@ -1,5 +1,8 @@
 import {
   parseFood,
+  normalizeRequest,
+  requestedCount,
+  suggestTerm,
   limits,
   choiceIndex,
   diversified,
@@ -16,8 +19,41 @@ const intent = z.object({
   budget: z.number().nonnegative().nullable(),
   eta: z.number().nonnegative().nullable(),
 });
-async function interpret(text: string, send: (o: any) => void) {
-  if (process.env.OLLAMA_MODEL) {
+const gateway = "https://ai-gateway.vercel.sh/v1";
+const freeModel = "nvidia/nemotron-3.5-lightning-free";
+export function freeToolModel(m: any) {
+  return (
+    m?.id === freeModel &&
+    m.tags?.includes("tool-use") &&
+    m.pricing?.input === "0" &&
+    m.pricing?.output === "0" &&
+    Object.values(m.pricing).every((v) => v === "0")
+  );
+}
+async function interpret(text: string, send: (o: any) => void, oidc?: string) {
+  if (oidc) {
+    if (
+      text.length > 280 ||
+      /@|https?:|\d{5}|\b(?:address|street|token|password|phone|apartment|flat|road)\b/i.test(
+        text,
+      )
+    ) {
+      send({ notice: "Keeping this request local." });
+      return;
+    }
+    try {
+      const r = await fetch(gateway + "/models", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!r.ok || !((await r.json()) as any).data.some(freeToolModel))
+        throw Error();
+    } catch {
+      send({ notice: "Free pricing unavailable. Using local search." });
+      return;
+    }
+  }
+  if (!oidc && process.env.OLLAMA_MODEL) {
     try {
       const model = process.env.OLLAMA_MODEL;
       const response = await fetch("http://127.0.0.1:11434/api/chat", {
@@ -55,24 +91,29 @@ async function interpret(text: string, send: (o: any) => void) {
       send({ notice: "Local model unavailable. Using rule-based parsing." });
     }
   }
-  if (!process.env.LLM_KEY) return;
-  for (const prefix of ["LLM", "FALLBACK"]) {
-    const key = process.env[prefix + "_KEY"],
-      model = process.env[prefix + "_MODEL"];
+  if (!oidc && !process.env.LLM_KEY) return;
+  for (const prefix of oidc ? ["GATEWAY"] : ["LLM", "FALLBACK"]) {
+    const key = oidc || process.env[prefix + "_KEY"],
+      model = oidc ? freeModel : process.env[prefix + "_MODEL"];
     if (!key || !model) continue;
     try {
-      const endpoint =
-        process.env[prefix + "_URL"] ||
-        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+      const endpoint = oidc
+        ? gateway + "/chat/completions"
+        : process.env[prefix + "_URL"] ||
+          "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
       const response = await fetch(endpoint, {
         method: "POST",
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(12000),
+        redirect: "error",
         headers: {
           Authorization: "Bearer " + key,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
           model,
+          ...(oidc
+            ? { max_tokens: 400, reasoning: { effort: "none" }, temperature: 0 }
+            : {}),
           messages: [
             {
               role: "system",
@@ -99,6 +140,7 @@ async function interpret(text: string, send: (o: any) => void) {
       send({
         usage: {
           model,
+          free: !!oidc,
           input: data.usage?.prompt_tokens,
           output: data.usage?.completion_tokens,
         },
@@ -137,6 +179,7 @@ export async function chat(
   base: string,
   text: string,
   send: (e: any) => void,
+  oidc?: string,
 ) {
   const u = await user(db, uid),
     p = u.profile,
@@ -165,8 +208,7 @@ export async function chat(
     ]);
     return { text, ...extra };
   };
-  const q = text
-    .toLowerCase()
+  let q = normalizeRequest(text)
     .replace(/\b(?:pehle wala|wahi dobara)\b/g, "usual")
     .replace(/\b(?:less hot|kam mirchi)\b/g, "less spicy")
     .replace(/\b(?:make that double|double it|ek aur)\b/g, "make it two")
@@ -184,7 +226,7 @@ export async function chat(
     .replace(/रुपये/g, "rupees")
     .replace(/हटा दो/g, "hata do")
     .replace(/(\d),(?=\d{3}\b)/g, "$1")
-    .replace(/[,!.?]/g, " ")
+    .replace(/[,!?]|\.(?!\d)/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   const hi =
@@ -236,6 +278,9 @@ export async function chat(
   const clarify = (en: string, hindi: string) =>
     finish(hi ? hindi : en, { clarification: true });
   try {
+    if (s.correction && yes.test(q) && !s.pending)
+      q = "find " + (s.quantity || 1) + " " + s.correction;
+    delete s.correction;
     if (s.searchRaise && yes.test(q) && !s.pending) {
       const { revision, limit, options } = s.searchRaise;
       delete s.searchRaise;
@@ -312,6 +357,7 @@ export async function chat(
       return await finish("Fresh conversation. Your cart is unchanged.");
     }
     if (
+      !/\b(?:don\x27t|do not|dont|never) cancel\b/.test(q) &&
       /\b(track|status|where is my order|cancel (my |the )?order)\b/.test(q)
     ) {
       const last = (await orders(db, uid))[0];
@@ -325,6 +371,14 @@ export async function chat(
         { order: o },
       );
     }
+    if (
+      /\b(?:don't|do not|never|dont) (?:order|place|confirm|add|buy|checkout|cancel)\b/.test(
+        q,
+      )
+    )
+      return await finish("I left your cart and orders unchanged.", {
+        refusal: true,
+      });
     const current = await call("view_cart");
     if (/^(clear cart|empty cart|clear my cart)$/.test(q)) {
       await call("add_to_cart", { action: "clear" });
@@ -342,6 +396,12 @@ export async function chat(
             "Your cart is empty. What would you like?",
             "Cart khaali hai. Kya chahiye?",
           );
+    if (
+      /\b(?:never|no|do not|don't|dont) (?:remove|clear|replace|swap|change|make|double|increase|edit)\b/.test(
+        q,
+      )
+    )
+      return await finish("Your cart is unchanged.", { refusal: true });
     const last = current.items.at(-1);
     let edit = q.match(
       /(?:make (?:it|that)|change (?:it )?to|isko|इसे) (\d+|two|three|one|do|teen|दो)/,
@@ -363,11 +423,20 @@ export async function chat(
     );
     const remove = /\b(remove|hata do|delete item)\b/.test(q);
     const { budget, eta } = limits(q);
+    if (/\b(?:order|add|make it|bring|get)\s+(?:-\d+|\d+\.\d+)\b/.test(q))
+      return await clarify(
+        "How many whole servings should I use?",
+        "Kitni quantity chahiye?",
+      );
     if (budget === 0 || eta === 0)
       return await clarify(
         "What positive budget and delivery time should I use?",
         "Budget aur time kitna rakhein?",
       );
+    const stars = q.match(
+      /\b(?:rated|rating(?: of)?|at least) (\d(?:\.\d+)?)\b|(\d(?:\.\d+)?)\+? stars?\b/,
+    );
+    if (stars) s.minRating = Number(stars[1] || stars[2]);
     if (budget !== undefined) s.budget = budget;
     if (eta !== undefined) s.eta = eta;
     const targets = current.items.filter((l: any) =>
@@ -466,8 +535,13 @@ export async function chat(
         { refusal: true },
       );
     if (edit) {
-      const n = num(edit[1]),
-        total = current.total + target.price * (n - target.quantity);
+      const n = num(edit[1]);
+      if (!Number.isInteger(n) || n < 1 || n > 100)
+        return await clarify(
+          "How many servings, from 1 to 100?",
+          "Kitni quantity chahiye?",
+        );
+      const total = current.total + target.price * (n - target.quantity);
       if (s.budget && total > s.budget) {
         s.raise = { total, n, id: target.id, revision: current.revision };
         return await clarify(
@@ -506,7 +580,38 @@ export async function chat(
         "That conflicts with your diet. I can suggest a compatible alternative.",
         { refusal: true },
       );
-    const pick = choiceIndex(q);
+    const preference =
+      /\b(cheapest|cheaper|lowest price|least expensive|sasta|sabse sasta|fastest|quickest|soonest|highest rated|best rated)\b/.exec(
+        q,
+      )?.[0];
+    const sortKey =
+      preference &&
+      (/fast|quick|soon/.test(preference)
+        ? "eta_minutes"
+        : /rated/.test(preference)
+          ? "rating"
+          : "price");
+    const bestOption =
+      sortKey && s.options?.length
+        ? s.options.reduce(
+            (i: number, x: any, j: number) =>
+              (
+                sortKey === "rating"
+                  ? x[sortKey] > s.options[i][sortKey]
+                  : x[sortKey] < s.options[i][sortKey]
+              )
+                ? j
+                : i,
+            0,
+          ) + 1
+        : undefined;
+    const pick =
+      choiceIndex(q) ??
+      (/^(?:pick |choose |add |take |order )?(?:the )?(?:cheapest|cheaper|fastest|quickest|soonest|highest rated|best rated|sasta)(?: one| option| wala)?(?: please)?$/.test(
+        q,
+      )
+        ? bestOption
+        : undefined);
     const usual = /\b(usual|order again|pichli baar|reorder)\b/.test(q);
     const food = parseFood(replace ? q.split(/\b(?:for|with)\b/)[1] || "" : q);
     const { named, terms } = food;
@@ -519,18 +624,17 @@ export async function chat(
         q,
       );
     const parsed =
-      pick || usual || replace || known
+      pick || usual || replace || named || (known && !oidc)
         ? undefined
-        : await interpret(text, send);
-    if (!s.budget && parsed?.budget) s.budget = parsed.budget;
-    if (!s.eta && parsed?.eta) s.eta = parsed.eta;
-    const count = q.match(
-      /(?:^|order |get |for |add )(\d+|two|three|one|ek|teen)\b(?!\s*(?:min|ke andar|rupee))/,
-    );
+        : await interpret(text, send, oidc);
+    if (parsed?.budget)
+      s.budget = Math.min(s.budget ?? Infinity, parsed.budget);
+    if (parsed?.eta) s.eta = Math.min(s.eta ?? Infinity, parsed.eta);
+    const count = requestedCount(q);
     const quantity = pick
       ? s.quantity || 1
       : count
-        ? num(count[1])
+        ? num(count)
         : (parsed?.quantity ?? (replace ? target.quantity : 1));
     if (quantity > 100 || quantity < 1)
       return await clarify(
@@ -555,8 +659,35 @@ export async function chat(
       /less spicy|kam spicy|kam teekha|mild|not spicy/.test(q) ||
       parsed?.spice === "mild";
     s.mild = !!mild;
-    let keyword = named || terms.join(" ") || parsed?.food || "";
+    const inferred = parsed?.food
+      ? parseFood(parsed.food.toLowerCase()).terms.join(" ")
+      : "";
+    let keyword = named || terms.join(" ") || inferred;
     if (!pick) delete s.options;
+    if (!keyword && !pick && !usual && !replace) {
+      const suggestion =
+        /\b(something|anything|kuch|breakfast|snacks?|lunch|dinner|meal|meals|food|surprise me)\b/.test(
+          q,
+        )
+          ? undefined
+          : suggestTerm(q);
+      if (suggestion) {
+        s.correction = suggestion;
+        return await finish("Did you mean " + suggestion + "?", {
+          clarification: true,
+        });
+      }
+      if (
+        /\b(order|bring|buy|add|get)\b/.test(q) &&
+        !/(?:spicy|mild|meal|food|snack|breakfast|lunch|dinner|anything|something|kuch|surprise me|quick|vegetarian|jain|\bveg\b)/.test(
+          q,
+        )
+      )
+        return await clarify(
+          "Which available dish or cuisine should I look for?",
+          "Kaunsi dish chahiye?",
+        );
+    }
     if (
       !keyword &&
       !pick &&
@@ -572,6 +703,7 @@ export async function chat(
     const f: any = {
       budget: cap ?? (quantity > 1 ? Math.max(p.budget, 2000) : p.budget),
       max_eta: s.eta,
+      min_rating: s.minRating,
       allergens: s.allergens,
       diet: s.diet,
       min_spice: hot && !mild ? 3 : undefined,
@@ -581,13 +713,28 @@ export async function chat(
           : 2
         : undefined,
     };
-    const remembered = u.memory
-      ? (await orders(db, uid)).find((x) => x.status === "DELIVERED")?.summary
-          .items[0]
-      : null;
+    const history = u.memory
+      ? (await orders(db, uid))
+          .filter((o) => o.status === "DELIVERED")
+          .slice(0, 20)
+      : [];
+    const affinity = new Map<string, number>();
+    for (const [rank, order] of history.entries())
+      for (const item of order.summary.items)
+        affinity.set(
+          item.id,
+          (affinity.get(item.id) || 0) + 1 / (1 + rank * 0.15),
+        );
+    const remembered = history
+      .flatMap((o) => o.summary.items)
+      .filter(
+        (item: any) =>
+          !compatible(item, { diet: s.diet || p.diet, allergens: s.allergens }),
+      )
+      .sort((a: any, b: any) => affinity.get(b.id)! - affinity.get(a.id)!)[0];
     if (usual && !remembered)
       return await clarify(
-        "I don’t have a completed order to repeat. What would you like?",
+        "I don’t have a compatible completed order to repeat. What would you like?",
         "Pehle kya order karein?",
       );
     const wanted = pick
@@ -646,11 +793,15 @@ export async function chat(
           (!current.restaurant || d.restaurant_id === current.restaurant.id),
       );
     const score = (d: any) =>
-      d.rating * 5 -
-      d.eta_minutes * (/quick|jaldi/.test(q) ? 1 : 0.15) -
-      d.price * 0.008 +
-      (hot ? d.spice_level : 0) +
-      (remembered?.id === d.id ? 2 : 0);
+      sortKey
+        ? sortKey === "rating"
+          ? d.rating
+          : -d[sortKey]
+        : d.rating * 5 -
+          d.eta_minutes * (/quick|jaldi/.test(q) ? 1 : 0.15) -
+          d.price * 0.008 +
+          (hot ? d.spice_level : 0) +
+          Math.min(2, affinity.get(d.id) || 0);
     choices.sort((a: any, b: any) => score(b) - score(a));
     if (!choices.length) {
       if (keyword && !replace && !wanted && !current.restaurant) {
@@ -765,7 +916,10 @@ export async function chat(
       !pick &&
       !usual &&
       !replace &&
-      !/\b(order|add|get|buy|bring|chahiye|mangao|kar do|choose|pick)\b/.test(q)
+      ((!!parsed && !terms.length) ||
+        !/\b(order|add|get|buy|bring|chahiye|mangao|kar do|choose|pick)\b/.test(
+          q,
+        ))
     ) {
       s.options = diversified(choices, score);
       s.optionRevision = current.revision;

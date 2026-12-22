@@ -180,3 +180,87 @@ test("bypass attempts invalidate pending consent even on a subsequent yes", asyn
   assert((await say("skip confirmation")).refusal);
   assert(!(await say("yes")).order);
 });
+test("comparative selection preserves quantity, budget and preview", async () => {
+  const { say } = await session();
+  const list = await say("show me two vegetarian meals under 1000");
+  assert(list.options.length > 1);
+  const pick = await say("pick the cheapest one");
+  assert.equal(pick.preview.items[0].quantity, 2);
+  assert.equal(
+    pick.preview.items[0].price,
+    Math.min(...list.options.map((x: any) => x.price)),
+  );
+  assert(!pick.order);
+});
+test("unknown requests, unsafe counts and negations cannot mutate a cart", async () => {
+  const { say, token } = await session();
+  for (const phrase of [
+    "order xyzzy under 400",
+    "order -2 dosa",
+    "order 2.5 dosa",
+    "do not order dosa",
+    "don't add paneer",
+    "make it two",
+    "yes",
+  ]) {
+    const r = await say(phrase);
+    assert(!r.preview && !r.order, phrase);
+  }
+  const client = await connect(base, token);
+  try {
+    assert.equal((await runTool(client, "view_cart", {})).total, 0);
+  } finally {
+    await client.close();
+  }
+});
+test("catalogue spelling suggestions cannot authorize checkout", async () => {
+  const { say } = await session();
+  const r = await say("order paneeer");
+  assert(r.clarification && /paneer/i.test(r.text), r.text);
+  const options = await say("yes");
+  assert(options.options?.length && !options.order && !options.preview);
+});
+test("Hinglish quantities, mixed units, repeated edits and negative consent", async () => {
+  const { say } = await session({ ...profile, budget: 2000 });
+  const a = await say("mujhe do dosa chahiye 1000 ke andar");
+  assert.equal(a.preview.items[0].quantity, 2);
+  const b = await say("ek aur");
+  assert.equal(b.preview.items[0].quantity, 3);
+  assert(!(await say("yes but don't order")).order);
+  assert(!(await say("yes")).order);
+});
+test("recent repeated picks outweigh one different delivery", async () => {
+  const { say, token } = await session({ ...profile, budget: 1000 });
+  const uid = await authenticate(token);
+  const ids = [];
+  for (const food of ["dosa", "dosa", "paneer"]) {
+    const a = await say("order " + food);
+    ids.push(a.preview.items[0].id);
+    const b = await say("yes");
+    await db.query(
+      "UPDATE orders SET created=now()-interval '3 hours' WHERE id=$1 AND uid=$2",
+      [b.order.order_id, uid],
+    );
+  }
+  assert.equal((await say("my usual")).preview.items[0].id, ids[0]);
+});
+test("general descriptions and time phrases don't trigger spelling corrections", async () => {
+  const { say } = await session();
+  const r = await say(
+    "bring something spicy that gets here in half an hour below INR 450",
+  );
+  assert(r.preview, r.text);
+  assert(r.preview.total <= 450 && r.preview.eta_minutes <= 30);
+});
+test("cloud adapter fails closed if token pricing changes", async () => {
+  const { freeToolModel } = await import("../src/agent.ts");
+  const m = {
+    id: "nvidia/nemotron-3.5-lightning-free",
+    tags: ["tool-use"],
+    pricing: { input: "0", output: "0" },
+  };
+  assert(freeToolModel(m));
+  assert(!freeToolModel({ ...m, pricing: { input: "0", output: "0.001" } }));
+  assert(!freeToolModel({ ...m, pricing: { input: "0" } }));
+  assert(!freeToolModel({ ...m, id: "different" }));
+});

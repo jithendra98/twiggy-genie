@@ -97,6 +97,32 @@ const brand = (
   </div>
 );
 function Preferences({ p, set }: { p: any; set: (x: any) => void }) {
+  const [locationHint, hint] = useState("");
+  const latest = useRef(p);
+  latest.current = p;
+  function locate() {
+    if (!navigator.geolocation) {
+      hint("Location unavailable. Enter coordinates manually.");
+      return;
+    }
+    hint("Getting coordinates…");
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        if (latest.current.city !== p.city) {
+          hint("City changed. Try again.");
+          return;
+        }
+        set({
+          ...latest.current,
+          lat: Number(coords.latitude.toFixed(5)),
+          lng: Number(coords.longitude.toFixed(5)),
+        });
+        hint("Check the coordinates before saving.");
+      },
+      () => hint("Location unavailable. You can enter coordinates manually."),
+      { timeout: 8000, maximumAge: 60000 },
+    );
+  }
   return (
     <>
       <div className="pair">
@@ -141,7 +167,14 @@ function Preferences({ p, set }: { p: any; set: (x: any) => void }) {
       </label>
       <details>
         <summary>Delivery coordinates (optional)</summary>
-        <p>Use exact coordinates for ETA or leave blank for the city center.</p>
+        <p>
+          Use the delivery point for ETA or leave blank for the city center.
+          Coordinates are saved with your profile.
+        </p>
+        <button type="button" onClick={locate}>
+          Use my location
+        </button>
+        <small role="status">{locationHint}</small>
         <div className="pair">
           {["lat", "lng"].map((k) => (
             <label key={k}>
@@ -319,6 +352,7 @@ function App() {
     [busy, wait] = useState(false),
     [msgs, setMsgs] = useState<any[]>([]),
     [live, setLive] = useState(""),
+    [useAI, enableAI] = useState(false),
     [voice, talk] = useState(false),
     [mic, listen] = useState(false),
     [language, lang] = useState("en-IN"),
@@ -416,6 +450,10 @@ function App() {
     speechSynthesis.cancel();
     const s = new SpeechSynthesisUtterance(text);
     s.lang = language;
+    s.onerror = (e) => {
+      if (!["interrupted", "canceled"].includes(e.error))
+        error("Speech playback unavailable. Your reply is shown in chat.");
+    };
     speechSynthesis.speak(s);
   };
   function record() {
@@ -432,7 +470,7 @@ function App() {
       );
       return;
     }
-    speechSynthesis?.cancel();
+    window.speechSynthesis?.cancel();
     const r = (rec.current = new R());
     r.lang = language;
     r.onresult = (e: any) => type(e.results[0][0].transcript);
@@ -441,8 +479,13 @@ function App() {
         "Could not hear you. Check your microphone permission and try again.",
       );
     r.onend = () => listen(false);
-    r.start();
-    listen(true);
+    try {
+      r.start();
+      listen(true);
+    } catch {
+      listen(false);
+      error("Microphone unavailable. Try typing instead.");
+    }
   }
   async function send(text: string) {
     if (busy || !text.trim()) return;
@@ -458,7 +501,7 @@ function App() {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, useAI }),
       });
       if (!res.ok) throw Error((await res.json()).error);
       let buf = "";
@@ -840,8 +883,12 @@ function App() {
               <div className="row">
                 <button
                   onClick={() => {
+                    if (!window.speechSynthesis) {
+                      error("Spoken replies are unavailable in this browser.");
+                      return;
+                    }
                     talk(!voice);
-                    speechSynthesis?.cancel();
+                    window.speechSynthesis?.cancel();
                   }}
                 >
                   {voice ? <Volume2 /> : <VolumeX />} Voice{" "}
@@ -856,7 +903,21 @@ function App() {
                   <option value="hi-IN">हिन्दी</option>
                 </select>
                 <div className="grow" />
-                <small>Simulated delivery</small>
+                <button
+                  type="button"
+                  aria-pressed={useAI}
+                  onClick={() => {
+                    if (useAI) enableAI(false);
+                    else if (
+                      window.confirm(
+                        "Enable optional AI search for this session? Food queries may be sent via Vercel AI Gateway to NVIDIA, which may retain them for model improvement. Keep private details out of messages. You can switch this off anytime.",
+                      )
+                    )
+                      enableAI(true);
+                  }}
+                >
+                  AI search {useAI ? "on" : "off"}
+                </button>
               </div>
             </div>
           </>
@@ -968,8 +1029,8 @@ function App() {
                 {metrics && (
                   <div className="panel">
                     <strong>
-                      {metrics.summary.passed}/{metrics.summary.total}{" "}
-                      provisional intents passed
+                      {metrics.summary.passed}/{metrics.summary.total} official
+                      sample intents passed
                     </strong>
                     <p>
                       {metrics.summary.violations} observed violations ·{" "}

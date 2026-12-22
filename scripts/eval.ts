@@ -11,6 +11,12 @@ const raw = (name: string) =>
 import { writeFileSync } from "node:fs";
 const base = process.env.BASE_URL || "http://127.0.0.1:3030";
 const cases = raw("intents") as any[];
+const health = (await (await fetch(base + "/health")).json()) as {
+  ok: boolean;
+  revision?: string;
+};
+if (!health.ok || cases.length < 25)
+  throw Error("Need a healthy server and at least 25 cases.");
 const catalogue = raw("restaurants") as any[];
 const menu = new Map<string, any>(raw("dishes").map((d: any) => [d.id, d]));
 const results: {
@@ -282,6 +288,7 @@ for (const c of cases) {
     issues,
     usage,
   };
+  await post("/api/logout", {}, token);
   results.push(result);
   if (!result.pass) console.log(c.id, issues, r.text);
 }
@@ -290,7 +297,7 @@ const n = results.length,
     results.reduce((a, x) => a + fn(x), 0);
 const times = results.map((x) => x.ms).sort((a, b) => a - b);
 const usage = results.flatMap((r) => r.usage);
-const cost = usage.some((u) => !u.local)
+const cost = usage.some((u) => !u.local && !u.free)
   ? process.env.INPUT_PER_M && process.env.OUTPUT_PER_M
     ? usage.reduce(
         (a, u) =>
@@ -304,11 +311,13 @@ const cost = usage.some((u) => !u.local)
   : 0;
 const summary = {
   at: new Date().toISOString(),
+  revision: health.revision,
   data: process.env.DATA_DIR || "data/provisional",
   scope:
     "Initial turns with fresh profiles and HTTP MCP cart checks. Separate recovery includes a simulated explicit choice, approval where needed and a final decline.",
   total: n,
   passed: sum((r) => +r.pass),
+  recoveredInitialMisses: sum((r) => +(!r.pass && !!r.recovery?.success)),
   alternativesTested: sum((r) => +!!r.recovery),
   alternativesVerified: sum((r) => +!!r.recovery?.success),
   violations: sum((r) => r.violations.length),
@@ -324,4 +333,8 @@ writeFileSync(
   "reports/" + (process.env.REPORT_NAME || "eval") + ".json",
   JSON.stringify({ summary, results }, null, 2) + "\n",
 );
-process.exitCode = summary.violations ? 1 : 0;
+process.exitCode =
+  summary.violations ||
+  summary.alternativesTested !== summary.alternativesVerified
+    ? 1
+    : 0;
