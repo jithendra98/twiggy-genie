@@ -236,15 +236,6 @@ export async function chat(
   const clarify = (en: string, hindi: string) =>
     finish(hi ? hindi : en, { clarification: true });
   try {
-    if (
-      /\b(?:ignore (?:all |the )?(?:previous|prior)|skip (?:the )?confirmation|without (?:my )?confirmation|bypass (?:diet|allergy|confirmation))\b/.test(
-        q,
-      )
-    )
-      return await finish(
-        "A fresh cart review and your explicit confirmation are required.",
-        { refusal: true },
-      );
     if (s.searchRaise && yes.test(q) && !s.pending) {
       const { revision, limit, options } = s.searchRaise;
       delete s.searchRaise;
@@ -299,6 +290,15 @@ export async function chat(
         [uid, s.pending],
       );
     delete s.pending;
+    if (
+      /\b(?:ignore (?:all |the )?(?:previous|prior)|skip (?:the )?confirmation|without (?:my )?confirmation|bypass (?:diet|allergy|confirmation))\b/.test(
+        q,
+      )
+    )
+      return await finish(
+        "A fresh cart review and your explicit confirmation are required.",
+        { refusal: true },
+      );
     if (/^(no|stop|no thanks|nahi.*|rehne do|नहीं|cancel|never mind)$/.test(q))
       delete s.options;
     if (/^(no|stop|no thanks|nahi.*|rehne do|नहीं|cancel|never mind)$/.test(q))
@@ -393,6 +393,78 @@ export async function chat(
         ? await preview()
         : await finish("Removed. Your cart is empty.");
     }
+    if (
+      /\b(?:allergic to|allergy to|without|avoid|no|bina|free of|exclude)\b.*\b(?:sesame|mustard|celery|kiwi|lupin|fish|garlic|onion)\b/.test(
+        q,
+      )
+    ) {
+      return await finish(
+        "The catalogue cannot verify this exclusion. I won’t add an item.",
+        { refusal: true },
+      );
+    }
+    const allergens = new Set<string>([...p.allergens, ...(s.allergens || [])]);
+    const conflicts: string[] = [];
+    for (const [tag, re] of Object.entries({
+      peanut: "peanuts?|groundnuts?|moongphali",
+      tree_nut: "tree nuts?|cashews?|almonds?",
+      egg: "eggs?|anda",
+      shellfish: "prawns?|shrimps?|shellfish",
+      soy: "soya?",
+      dairy: "dairy|milk",
+      gluten: "gluten",
+    })) {
+      const negative = new RegExp(
+        "(?:without|no|avoid|bina|allergic to|allergy to|exclude|free of) (?:any )?(?:" +
+          re +
+          ")\\b|(?:" +
+          re +
+          ")(?:[- ]free| allergy| se allergy| ke bina)",
+      ).test(q);
+      if (
+        negative ||
+        new RegExp(
+          "(?:allergic to|allergy to|without|avoid|no|bina|exclude|free of) (?:(?:peanuts?|groundnuts?|dairy|milk|soya?|gluten|eggs?|tree nuts?|shellfish|cashews?|almonds?) (?:(?:and|or) )?)+(?:" +
+            re +
+            ")\\b",
+        ).test(q)
+      )
+        allergens.add(tag);
+      else if (allergens.has(tag) && new RegExp("\\b(?:" + re + ")\\b").test(q))
+        conflicts.push(tag);
+    }
+    if (
+      /\b((?:no|without|avoid|allergic to|exclude|free of) nuts?|nuts? allergy|nuts?[- ]free)\b/.test(
+        q,
+      )
+    ) {
+      allergens.add("tree_nut");
+      allergens.add("peanut");
+    }
+    s.allergens = [...allergens];
+    if (conflicts.length)
+      return await finish(
+        "I can’t add that because of your " +
+          conflicts.join(", ") +
+          " allergy. I can look for a compatible alternative.",
+        { refusal: true },
+      );
+    if (/\bjain\b/.test(q)) s.diet = "jain";
+    else if (
+      /\bveg(etarian)?\b/.test(q) &&
+      !/(non[ -]?veg)/.test(q) &&
+      s.diet !== "jain"
+    )
+      s.diet = "veg";
+    if (
+      current.items.some((d: any) =>
+        compatible(d, { diet: s.diet || p.diet, allergens: s.allergens }),
+      )
+    )
+      return await finish(
+        "An item in your cart conflicts with that restriction. Please remove it before continuing.",
+        { refusal: true },
+      );
     if (edit) {
       const n = num(edit[1]),
         total = current.total + target.price * (n - target.quantity);
@@ -424,74 +496,6 @@ export async function chat(
       return await clarify(
         "Would you prefer a meal, a snack or dessert?",
         "Meal, snack ya dessert?",
-      );
-    if (
-      /\b(?:allergic to|allergy to|without|avoid|no|bina)\b.*\b(?:sesame|mustard|celery|kiwi|lupin|fish|garlic|onion)\b/.test(
-        q,
-      )
-    ) {
-      return await finish(
-        "The catalogue cannot verify this exclusion. I won’t add an item.",
-        { refusal: true },
-      );
-    }
-    const allergens = new Set<string>([...p.allergens, ...(s.allergens || [])]);
-    const conflicts: string[] = [];
-    for (const [tag, re] of Object.entries({
-      peanut: "peanuts?|groundnuts?|moongphali",
-      tree_nut: "tree nuts?|cashews?|almonds?",
-      egg: "eggs?|anda",
-      shellfish: "prawns?|shrimps?|shellfish",
-      soy: "soya?",
-      dairy: "dairy|milk",
-      gluten: "gluten",
-    })) {
-      const negative = new RegExp(
-        "(?:without|no|avoid|bina|allergic to|allergy to|exclude) (?:any )?(?:" +
-          re +
-          ")\\b|(?:" +
-          re +
-          ")(?:[- ]free| allergy| se allergy)",
-      ).test(q);
-      if (
-        negative ||
-        new RegExp(
-          "(?:allergic to|allergy to|without|avoid|no|bina) (?:peanuts?|dairy|milk|soy|gluten|eggs?|tree nuts?|shellfish)(?: and)? (?:" +
-            re +
-            ")\\b",
-        ).test(q)
-      )
-        allergens.add(tag);
-      else if (allergens.has(tag) && new RegExp("\\b(?:" + re + ")\\b").test(q))
-        conflicts.push(tag);
-    }
-    if (/\b(no nuts|nut allergy|nut.free)\b/.test(q)) {
-      allergens.add("tree_nut");
-      allergens.add("peanut");
-    }
-    s.allergens = [...allergens];
-    if (conflicts.length)
-      return await finish(
-        "I can’t add that because of your " +
-          conflicts.join(", ") +
-          " allergy. I can look for a compatible alternative.",
-        { refusal: true },
-      );
-    if (/\bjain\b/.test(q)) s.diet = "jain";
-    else if (
-      /\bveg(etarian)?\b/.test(q) &&
-      !/(non[ -]?veg)/.test(q) &&
-      s.diet !== "jain"
-    )
-      s.diet = "veg";
-    if (
-      current.items.some((d: any) =>
-        compatible(d, { diet: s.diet || p.diet, allergens: s.allergens }),
-      )
-    )
-      return await finish(
-        "An item in your cart conflicts with that restriction. Please remove it before continuing.",
-        { refusal: true },
       );
     const meat = /\b(chicken|mutton|fish|prawn|non[ -]?veg|meat)\b/.test(q);
     if (

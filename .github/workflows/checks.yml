@@ -26,4 +26,5 @@ jobs:
             curl -fsS http://127.0.0.1:3030/health && break
             sleep 1
           done
+          npm run verify:mcp
           npm run test:browser

@@ -156,3 +156,27 @@ test("tool schema rejects unrecognized allergens and invalid diets", async () =>
   );
   await c.close();
 });
+test("a new restriction stops a quantity edit before mutation", async () => {
+  const { say, token } = await session();
+  const initial = await say("order paneer");
+  assert(initial.preview);
+  assert((await say("make it two without dairy")).refusal);
+  assert(!(await say("yes")).order);
+  const c = await connect(base, token);
+  try {
+    assert.equal((await runTool(c, "view_cart", {})).items[0].quantity, 1);
+    await assert.rejects(
+      runTool(c, "place_order", {
+        confirmation_id: initial.preview.confirmation_id,
+      }),
+    );
+  } finally {
+    await c.close();
+  }
+});
+test("bypass attempts invalidate pending consent even on a subsequent yes", async () => {
+  const { say } = await session();
+  assert((await say("order dosa")).preview);
+  assert((await say("skip confirmation")).refusal);
+  assert(!(await say("yes")).order);
+});

@@ -17,6 +17,7 @@
     "start": "tsx src/server.ts",
     "audit:data": "node scripts/audit.mjs",
     "test": "tsx --import ./tests/setup.mjs --test --test-concurrency=1 tests/*.test.ts",
+    "verify:mcp": "node scripts/verify.mjs",
     "eval": "tsx scripts/eval.ts"
   },
   "dependencies": {

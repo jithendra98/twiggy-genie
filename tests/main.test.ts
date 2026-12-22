@@ -6,6 +6,10 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { connect, runTool } from "../src/mcp.ts";
 import {
   byRest,
+  create,
+  profile,
+  tags,
+  diet,
   dishes,
   init,
   db,
@@ -13,7 +17,7 @@ import {
   authenticate,
   user,
 } from "../src/store.ts";
-import { tools, status, compatible } from "../src/commerce.ts";
+import { tools, status, compatible, invoke } from "../src/commerce.ts";
 import { app } from "../src/app.ts";
 let base: string, server: Server, a: Client, b: Client, token: string;
 const p = {
@@ -252,4 +256,81 @@ test("groups enforce host and participant permissions", async () => {
       other,
     ),
   );
+});
+
+test("every city, diet and allergen combination survives broad search and direct forbidden writes", async () => {
+  for (const city of new Set([...byRest.values()].map((r) => r.city))) {
+    const available = dishes.filter((d) => {
+      const r = byRest.get(d.restaurant_id)!;
+      return r.city === city && r.is_open;
+    });
+    for (const kind of diet.options)
+      for (const tag of tags) {
+        const prefs = profile.parse({
+          city,
+          diet: kind,
+          allergens: [tag],
+          budget: 500,
+        });
+        const uid = await authenticate(await create(prefs));
+        const result = await invoke(uid, "search_restaurants", {
+          diet: "nonveg",
+          allergens: [],
+        });
+        assert("restaurants" in result);
+        assert.equal(
+          result.restaurants.length > 0,
+          available.some((d) => !compatible(d, prefs)),
+        );
+        for (const shop of result.restaurants) {
+          assert.equal(shop.city, city);
+          for (const d of shop.dishes) {
+            assert(!d.allergens.includes(tag));
+            if (kind === "veg" || kind === "jain")
+              assert.equal(d.veg_type, "veg");
+            if (kind === "jain") assert(d.jain_friendly);
+            if (kind === "eggetarian") assert.notEqual(d.veg_type, "nonveg");
+          }
+        }
+        const bad = available.find((d) => d.allergens.includes(tag));
+        if (bad)
+          await assert.rejects(
+            invoke(uid, "add_to_cart", { dish_id: bad.id }),
+            { code: /ALLERGEN_CONFLICT|DIET_VIOLATION/ },
+          );
+        const cart = await invoke(uid, "view_cart", {});
+        assert("items" in cart && !cart.items.length);
+      }
+  }
+});
+test("exact high-value threshold and one rupee lower profile limit are distinct", async () => {
+  const d = dishes.find(
+    (x) =>
+      byRest.get(x.restaurant_id)?.is_open &&
+      2000 % x.price === 0 &&
+      2000 / x.price < 100,
+  )!;
+  for (const [budget, extra, expected] of [
+    [2000, 0, "final"],
+    [1999, 0, "budget"],
+    [5000, 1, "high_value"],
+  ] as const) {
+    const uid = await authenticate(
+      await create(
+        profile.parse({
+          city: byRest.get(d.restaurant_id)!.city,
+          diet: "nonveg",
+          allergens: [],
+          budget,
+        }),
+      ),
+    );
+    await invoke(uid, "add_to_cart", {
+      dish_id: d.id,
+      quantity: 2000 / d.price + extra,
+    });
+    const preview = await invoke(uid, "preview_order", {});
+    assert("approval_required" in preview);
+    assert.equal(preview.approval_required, expected);
+  }
 });
