@@ -23,10 +23,12 @@ Pass the returned token as `Authorization: Bearer <token>`. Keep this header pri
 
 ## Evidence
 
-The [production benchmark](reports/eval.json) recorded 34/40 strict initial successes with zero detected violations. All six unavailable requests completed the separate alternative-choice test. Each recovery ends with a decline to check that no order was placed. The original challenge archive is unavailable. [Data notes](data/README.md) explain the provisional input and the Intent 6 restaurant mismatch.
+The [production benchmark](reports/eval.json) recorded 34/40 strict initial successes with zero detected violations. All six unavailable requests completed the separate alternative-choice test. Each recovery ends with a decline to check that no order was placed. The three official JSON files match the [audited v1 ZIP](data/README.md) byte for byte. Intent 6 names a restaurant absent from that archive.
+
+MiniLM ran on 27 initial turns. The other turns included clarifications and refusals. All 29 automated tests passed, and the hosted desktop, mobile and group checks passed. Chrome played a native spoken reply. The automated input test uses a simulated transcript. Native recognition of generated speech was inconsistent.
 
 The [remote SDK run](reports/production-mcp.json) covered all eight tools, simultaneous checkout, invalid and reused previews, account isolation, closed restaurants and all seven allergen categories. MCP Inspector independently discovered all eight tools and returned a structured empty cart for a fresh user.
 
 [Architecture](ARCHITECTURE.md) · [Walkthrough and design questions](WALKTHROUGH.md) · [Reproduction instructions](README.md#reproduce-the-checks)
 
-The service simulates orders on Vercel Hobby and Neon Free. The hosted parser works without a paid model. Speech recognition depends on browser support. No real payment or restaurant dispatch occurs.
+The service simulates orders on Vercel Hobby and Neon Free. MiniLM runs inside the server function. Expand the chat tool trace on a food search to see the model event. Speech recognition depends on browser support. No real payment or restaurant dispatch occurs.

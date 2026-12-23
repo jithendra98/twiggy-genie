@@ -7,7 +7,8 @@ flowchart LR
   A[External assistant] -->|Bearer| M
   W[React app] -->|HTTP cookie| E[Express]
   E --> G[Genie orchestrator]
-  G -->|intent slots| L[Optional local or hosted model]
+  G -->|semantic ranking| S[Local MiniLM encoder]
+  G -->|optional slot extraction| L[Optional model adapter]
   G --> C[Official MCP client]
   E -->|UI tool buttons| C
   C -->|HTTP locally or linked transport on Vercel| M[Official MCP server]
@@ -61,11 +62,11 @@ Preview IDs expire in five minutes. Cart mutation increments the revision and in
 
 The server maintains conversation state and serializes chat turns per user in a single process. Common constraints, follow-ups and confirmations use deterministic parsing. For less structured searches, optional Ollama structured extraction or an OpenAI-compatible tool-calling endpoint proposes a food keyword, quantity, spice, budget and ETA. Code validates slots, performs the actual MCP calls and renders verified data. There is no model authority to approve a charge. Replies use streamed messages and live tool events. Text is progressively rendered from the composed answer.
 
-An ambiguous referent prompts one clarification. If no result matches, the agent can present alternatives and waits for a choice. Explicit limits block overspending. Changes to amounts require renewed approval. Preference memory considers the most recent delivered item and is opt-out. New chat resets temporary constraints and leaves the cart in place. The assistant is not a general translator. Unusual language or unsupported food vocabulary can require rephrasing.
+An ambiguous referent prompts one clarification. If no result matches, the agent can present alternatives and waits for a choice. Explicit limits block overspending. Changes to amounts require renewed approval. Preference memory ranks items across up to 20 delivered orders in the latest 25 records. Repeated choices accumulate weight with a discount for older orders. The selected dish is rechecked against the current menu and restrictions. Memory is opt-out. Character bigram TF-IDF over the catalogue proposes spelling corrections. Confirming a correction opens a search. It cannot place an order. New chat resets temporary constraints and leaves the cart in place. The assistant is not a general translator. Unusual language or unsupported food vocabulary can require rephrasing.
 
 ## ETA, prices and delivery
 
-Distances use Haversine with Earth radius 6,371 km. Travel time is rounded up at an assumed 20 km/h. Preparation is the slowest item in a single restaurant cart. The default destination is a fixed city center unless the user supplies both coordinates. The address string alone is not geocoded. Prices are in rupees rounded to paise precision. No invented tax, fee or discount is applied.
+Distances use Haversine with Earth radius 6,371 km. Travel time is rounded up at an assumed 20 km/h. Preparation is the slowest item in a single restaurant cart. The default destination is a fixed city center unless the user supplies both coordinates. Users can select browser geolocation with permission or enter the delivery coordinates manually. The address string alone is not geocoded. Prices are in rupees rounded to paise precision. No invented tax, fee or discount is applied.
 
 The lifecycle is derived from persisted timestamps. Acceptance, preparation, dispatch and delivery occur at 8%, 20%, 68% and 100% of duration. Cancellation is allowed before preparation and is terminal. SIM_SECONDS overrides the duration for demos. Keep this setting stable for the lifetime of outstanding orders. SSE pushes status changes checked every three seconds. Group members refresh their shared list every 2.5 seconds.
 
@@ -73,4 +74,11 @@ The lifecycle is derived from persisted timestamps. Acceptance, preparation, dis
 
 The hosted demo uses Vercel Hobby and Neon Free. Static files come from the Vite build. A Node function handles /health, /api/* and /mcp. The build reads allowlisted restaurant and dish fields from the already seeded Neon catalogue and verifies the snapshot digest. No raw intent file is deployed. Schema and seed initialization run on service startup. Event streams close after 45 seconds on Vercel to allow browser reconnection. Cold starts and database wake-up can affect latency.
 
-Cart writes and checkout use database transactions across instances. Conversation serialization and rate limits are per process. Keep one active chat per profile. Multiple simultaneous chats could overwrite conversation preferences. A scaled deployment would need shared sequencing and rate limits, retention policies and monitoring. The hosted demo uses deterministic language parsing and ranking. The optional model adapter requires separate configuration.
+Cart writes and checkout use database transactions across instances. Conversation serialization and rate limits are per process. Keep one active chat per profile. Multiple simultaneous chats could overwrite conversation preferences. A scaled deployment would need shared sequencing and rate limits, retention policies and monitoring. The hosted demo runs MiniLM in the Node function. The AI search toggle controls semantic ranking. The separately configured development adapters are optional. No cloud model account is needed.
+
+## Local inference
+
+1. During the build, scripts/model.ts verifies a pinned ONNX model and vocabulary by SHA-256. It embeds each distinct dish name after removing the serving-size suffix. The index never uses restaurant descriptions or evaluation prompts.
+2. src/semantic.ts tokenizes the request with WordPiece, truncates to 64 tokens including special tokens, runs one CPU WebAssembly thread, mean-pools the hidden states and normalizes the vector. The function reuses the session and catalogue index on warm requests.
+3. src/agent.ts uses cosine similarity alongside rating, price, delivery time, spice and recent preferences. Exact food constraints and profile restrictions filter candidates. Explicit cheapest, fastest and rating requests set the primary sort. Fuzzy semantic suggestions require the user to choose before a cart mutation.
+4. Confirmation, quantity and follow-up actions bypass embedding when the choice is already known. Commerce revalidates all writes and owns the single-use confirmation transaction. A model failure leaves catalogue search available and produces a visible notice. The dedicated inference test checks for a real model event so fallback alone cannot pass it.

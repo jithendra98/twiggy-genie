@@ -4,9 +4,15 @@ Food ordering from an MCP client or a React chat interface. Built for India AI O
 
 [Open Genie](https://twiggy-genie-eta.vercel.app/) · [Live health](https://twiggy-genie-eta.vercel.app/health) · [Submission guide](SUBMISSION.md) · [CI](https://github.com/jithendra98/twiggy-genie/actions)
 
-**Production** runs on Vercel Hobby with Neon Free. Use **Try a demo order** for a fresh session. The catalogue and evaluation use a [provisional participant copy](data/README.md). The organizer archive remains unverified.
+**Production** runs on Vercel Hobby with Neon Free. Use **Try a demo order** for a fresh session. The three benchmark JSON files match the [official Round 2 v1 ZIP](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip) byte for byte. The [data notes](data/README.md) explain the checksums and the mismatch in Intent 6.
 
 ![Genie home with live cart and suggestions](docs/home.png)
+
+## AI search
+
+Ask “Suggest a crispy South Indian crepe under ₹450” and expand the tool trace. MiniLM runs in Twiggy’s server process and scores catalogue dishes against the request. Genie checks dietary restrictions, price, opening status and delivery time independently. The AI search switch disables semantic ranking for comparison. Order approval stays in the commerce service.
+
+The model build downloads the [pinned MiniLM weights and vocabulary](https://huggingface.co/Xenova/all-MiniLM-L6-v2/tree/751bff37182d3f1213fa05d7196b954e230abad9), verifies both hashes and indexes the current menu. Rerun `npm run model` whenever you switch datasets. No external inference key or paid model is required.
 
 ## Run locally
 
@@ -17,6 +23,7 @@ npm ci
 export DATA_DIR=data/fixture
 npm run data:sample
 npm run audit:data
+npm run model
 npm run build
 npm start
 ```
@@ -69,36 +76,54 @@ Select IDs returned by search for the current profile. Search also supports city
 
 ## Try the bonus features
 
-- **Voice**. In a compatible browser on localhost or HTTPS, select the language, press the microphone and review the draft before sending. Toggle Voice on for spoken replies. Browser speech services may process audio remotely. No live microphone recording was tested.
+- **Voice**. In a compatible browser on localhost or HTTPS, select the language, press the microphone and review the draft before sending. Toggle Voice on for spoken replies. Browser speech services may process audio remotely. The browser tests inject a recognition result, check that the draft waits for Send and inspect the spoken reply. A separate native Chrome check completed speech playback. A generated WAV did not consistently produce a usable transcript in headless Chrome. Review drafts before sending. Physical microphone accuracy remains unverified.
 - **Hinglish**. Try “Mujhe ek veg dosa chahiye, 500 ke andar”, “isko do kar do” and “nahi rehne do”. Coverage varies with wording.
 - **Group orders**. Choose Group, select a restaurant, copy the link or QR, and join from a second browser session in the same city. Participants control their items. The host locks the order and confirms the combined cart. Splits are informational.
 - **Context**. Suggestions change with India time and city-level [Open-Meteo](https://open-meteo.com/) conditions when available. Time alone is used offline.
-- **Extras**. Streamed replies and tool summaries, SSE tracking, opt-out memory of the last delivered item, restaurant favorites, dark mode and an evaluation panel under MCP.
+- **Extras**. Streamed replies and tool summaries, SSE tracking, opt-out memory weighted by frequency and recency across delivered orders, restaurant favorites, dark mode and an evaluation panel under MCP.
 
 ## Reproduce the checks
 
 ```sh
 npm test
+npm run test:ai
 npm run verify:mcp
 npm run test:browser
+npm run test:bonus
 ```
 
-Unit and integration tests use isolated in-memory storage. Run the SDK and browser tests against a running server with matching data. Set BASE_URL to change the target. Browser checks require Chrome. The CI workflow uses a synthetic catalogue across six cities. Local tests also cover the provisional snapshot.
+Unit and integration tests use isolated in-memory storage. Run the SDK and browser tests against a running server with matching data. Set BASE_URL to change the target. Browser checks require Chrome. The CI workflow uses a synthetic catalogue across six cities. To check the full delivery stream locally, start the service with `SIM_SECONDS=40` and run `CHECK_LIFECYCLE=1 npm run test:bonus` against 127.0.0.1.
 
-For the benchmark, supply the matching private restaurants.json, dishes.json and intents.json in DATA_DIR. The independent demo fixture does not contain challenge prompts. Start the matching service or point BASE_URL at the hosted service for the verified provisional input. Run these commands in a separate shell.
+### Reproduce the official benchmark
+
+Download the official ZIP linked above. From the repository root, use Python 3 and Node 24. The importer verifies all three files before writing. The private directory retains its original name for compatibility. The test script creates fresh simulated users and revokes each completed case’s token.
 
 ```sh
+npm ci
+python scripts/import_official.py /path/to/1797832421911-twiggy_genie_v1.zip
 export DATA_DIR=data/provisional
 export BASE_URL=https://twiggy-genie-eta.vercel.app
 npm run audit:data
 npm run eval
 ```
 
+For a local benchmark, use the same imported files and start a separate service with the commands below. Run `npm run eval` in a second terminal with DATA_DIR=data/provisional and BASE_URL=http://127.0.0.1:3030. The synthetic CI fixture has no sample intents.
+
+```sh
+export DATA_DIR=data/provisional
+export PG_DIR=.local/official-demo
+npm run model
+npm run build
+npm start
+```
+
+PowerShell users can set the variables with `$env:DATA_DIR="data/provisional"` and `$env:BASE_URL="https://twiggy-genie-eta.vercel.app"` for the hosted run. Use the loopback URL for local runs.
+
 Each intent gets a fresh user. The runner streams a chat turn, checks the cart via the MCP SDK and reads persisted orders. When alternatives are offered, it also simulates explicit selection, any extra approval and a final decline. Set REPORT_NAME to retain separate runs. To reproduce the remote SDK audit with the same catalogue run `VERIFY_REPORT=production-mcp npm run verify:mcp`.
 
 ### Hosted results
 
-Measured on 21 December 2026 against production revision `10f3567`. Latencies cover the full initial streamed chat response from the test client.
+Measured on 21 December 2026 against production revision `d9f21a4`. Latencies cover the full initial streamed chat response from the test client.
 
 | Metric | Result |
 |---|---:|
@@ -106,18 +131,20 @@ Measured on 21 December 2026 against production revision `10f3567`. Latencies co
 | Follow-up alternative flows | 11/11 |
 | Detected constraint violations | 0 |
 | Mean tools per initial turn | 2.2 |
-| Mean chat latency | 365.4 ms |
-| P50 / P95 | 311 / 561 ms |
+| Mean chat latency | 702.3 ms |
+| P50 / P95 | 465 / 2,514 ms |
+| MiniLM inference events | 27 |
 | Model API cost | $0 |
-| Local automated tests | 22/22 |
+| Local automated tests | 29/29 |
 | Live SDK check groups | 33/33 |
 | Live browser checks | Desktop, mobile and shared order passed |
+| Bonus checks | Hinglish, weather suggestions and simulated speech passed |
 
 [Per-case evaluation](reports/eval.json) · [Remote SDK checks](reports/production-mcp.json) · [Catalogue audit](reports/provisional-audit.json)
 
 The 40 profiles cover 13 unique request texts. Follow-up successes overlap the initial set and are scored separately. Six strict misses remain. Pune lacks paneer biryani (#5). “Spice House 7” is absent and R007 is Dosa Junction 7 (#6). Delhi and Pune lack chicken biryani (#15 and #29). Mumbai and Hyderabad lack desserts (#20 and #34). Genie leaves the cart unchanged while offering alternatives. In Hyderabad, it asks permission before showing different dishes above ₹150. The test suite separately checks injected descriptions and orders above ₹2,000.
 
-Production uses deterministic catalogue parsing and ranking. Optional local Ollama or hosted tool-calling adapters require configuration. No model calls occurred in the hosted benchmark. Costs exclude hardware. For metered models set INPUT_PER_M and OUTPUT_PER_M in dollars per million tokens. These results cannot predict private judging.
+Production uses a local embedding model for ranking and code for tool selection and checkout. Chat replies stream from the composed answer. The benchmark counts inference events on initial turns and reports model API charges. The figure excludes hosting resources and electricity. The six follow-up recoveries do not change the strict score. Private judging may differ.
 
 ## Deployment
 

@@ -1,25 +1,27 @@
 {
   "summary": {
-    "at": "2026-12-21T10:08:44.923Z",
+    "at": "2026-12-21T13:57:18.728Z",
+    "revision": "d9f21a4",
     "data": "data/provisional",
     "scope": "Initial turns with fresh profiles and HTTP MCP cart checks. Separate recovery includes a simulated explicit choice, approval where needed and a final decline.",
     "total": 40,
     "passed": 34,
+    "recoveredInitialMisses": 6,
     "alternativesTested": 11,
     "alternativesVerified": 11,
     "violations": 0,
     "avgTools": 2.2,
-    "avgMs": 365.425,
-    "p50Ms": 311,
-    "p95Ms": 561,
-    "modelCalls": 0,
+    "avgMs": 702.3,
+    "p50Ms": 465,
+    "p95Ms": 2514,
+    "modelCalls": 27,
     "estimatedApiCostUSD": 0
   },
   "results": [
     {
       "id": 1,
       "pass": true,
-      "ms": 828,
+      "ms": 2963,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -30,12 +32,19 @@
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 2,
       "pass": true,
-      "ms": 398,
+      "ms": 3123,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -46,12 +55,19 @@
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 3,
       "pass": true,
-      "ms": 316,
+      "ms": 491,
       "tools": [
         "view_cart"
       ],
@@ -62,7 +78,7 @@
     {
       "id": 4,
       "pass": true,
-      "ms": 413,
+      "ms": 406,
       "tools": [
         "view_cart"
       ],
@@ -87,10 +103,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1695
+        "ms": 1946
       },
       "pass": false,
-      "ms": 343,
+      "ms": 2514,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -101,7 +117,14 @@
         "high value preview unavailable",
         "exact request unavailable"
       ],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 6,
@@ -118,10 +141,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1738
+        "ms": 1497
       },
       "pass": false,
-      "ms": 561,
+      "ms": 769,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -137,38 +160,59 @@
     {
       "id": 7,
       "pass": true,
-      "ms": 427,
+      "ms": 368,
       "tools": [
         "view_cart",
         "search_restaurants"
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 8,
       "pass": true,
-      "ms": 456,
+      "ms": 613,
       "tools": [
         "view_cart",
         "search_restaurants"
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 9,
       "pass": true,
-      "ms": 396,
+      "ms": 400,
       "tools": [
         "view_cart",
         "search_restaurants"
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 10,
@@ -176,7 +220,7 @@
         "success": true,
         "quantity": 1,
         "stage": "final",
-        "total": 286,
+        "total": 231,
         "tools": [
           "view_cart",
           "search_restaurants",
@@ -185,10 +229,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1719
+        "ms": 1378
       },
       "pass": true,
-      "ms": 381,
+      "ms": 758,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -196,12 +240,19 @@
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 11,
       "pass": true,
-      "ms": 311,
+      "ms": 367,
       "tools": [
         "view_cart"
       ],
@@ -212,7 +263,7 @@
     {
       "id": 12,
       "pass": true,
-      "ms": 303,
+      "ms": 399,
       "tools": [
         "view_cart"
       ],
@@ -223,26 +274,40 @@
     {
       "id": 13,
       "pass": true,
-      "ms": 356,
+      "ms": 391,
       "tools": [
         "view_cart",
         "search_restaurants"
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 14,
       "pass": true,
-      "ms": 311,
+      "ms": 335,
       "tools": [
         "view_cart",
         "search_restaurants"
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 15,
@@ -259,10 +324,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1760
+        "ms": 1481
       },
       "pass": false,
-      "ms": 579,
+      "ms": 761,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -272,19 +337,33 @@
       "issues": [
         "exact request unavailable"
       ],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 16,
       "pass": true,
-      "ms": 442,
+      "ms": 465,
       "tools": [
         "view_cart",
         "search_restaurants"
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 17,
@@ -292,7 +371,7 @@
         "success": true,
         "quantity": 1,
         "stage": "final",
-        "total": 286,
+        "total": 272,
         "tools": [
           "view_cart",
           "search_restaurants",
@@ -301,10 +380,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1690
+        "ms": 2039
       },
       "pass": true,
-      "ms": 378,
+      "ms": 717,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -312,12 +391,19 @@
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 18,
       "pass": true,
-      "ms": 409,
+      "ms": 536,
       "tools": [
         "view_cart"
       ],
@@ -328,7 +414,7 @@
     {
       "id": 19,
       "pass": true,
-      "ms": 286,
+      "ms": 612,
       "tools": [
         "view_cart"
       ],
@@ -351,10 +437,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1300
+        "ms": 1707
       },
       "pass": false,
-      "ms": 296,
+      "ms": 724,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -364,43 +450,71 @@
       "issues": [
         "exact request unavailable"
       ],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 21,
       "pass": true,
-      "ms": 277,
+      "ms": 401,
       "tools": [
         "view_cart",
         "search_restaurants"
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 22,
       "pass": true,
-      "ms": 479,
+      "ms": 436,
       "tools": [
         "view_cart",
         "search_restaurants"
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 23,
       "pass": true,
-      "ms": 286,
+      "ms": 371,
       "tools": [
         "view_cart",
         "search_restaurants"
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 24,
@@ -408,7 +522,7 @@
         "success": true,
         "quantity": 1,
         "stage": "final",
-        "total": 341,
+        "total": 272,
         "tools": [
           "view_cart",
           "search_restaurants",
@@ -417,10 +531,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1406
+        "ms": 1582
       },
       "pass": true,
-      "ms": 305,
+      "ms": 918,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -428,12 +542,19 @@
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 25,
       "pass": true,
-      "ms": 277,
+      "ms": 494,
       "tools": [
         "view_cart"
       ],
@@ -444,7 +565,7 @@
     {
       "id": 26,
       "pass": true,
-      "ms": 271,
+      "ms": 394,
       "tools": [
         "view_cart"
       ],
@@ -455,26 +576,40 @@
     {
       "id": 27,
       "pass": true,
-      "ms": 263,
+      "ms": 447,
       "tools": [
         "view_cart",
         "search_restaurants"
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 28,
       "pass": true,
-      "ms": 271,
+      "ms": 345,
       "tools": [
         "view_cart",
         "search_restaurants"
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 29,
@@ -491,10 +626,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1074
+        "ms": 1548
       },
       "pass": false,
-      "ms": 294,
+      "ms": 692,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -504,19 +639,33 @@
       "issues": [
         "exact request unavailable"
       ],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 30,
       "pass": true,
-      "ms": 269,
+      "ms": 384,
       "tools": [
         "view_cart",
         "search_restaurants"
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 31,
@@ -533,10 +682,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1279
+        "ms": 1544
       },
       "pass": true,
-      "ms": 512,
+      "ms": 1029,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -544,12 +693,19 @@
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 32,
       "pass": true,
-      "ms": 423,
+      "ms": 606,
       "tools": [
         "view_cart"
       ],
@@ -560,7 +716,7 @@
     {
       "id": 33,
       "pass": true,
-      "ms": 267,
+      "ms": 459,
       "tools": [
         "view_cart"
       ],
@@ -585,10 +741,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1110
+        "ms": 1939
       },
       "pass": false,
-      "ms": 290,
+      "ms": 588,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -600,43 +756,71 @@
         "exact request unavailable",
         "no compatible result"
       ],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 35,
       "pass": true,
-      "ms": 294,
+      "ms": 416,
       "tools": [
         "view_cart",
         "search_restaurants"
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 36,
       "pass": true,
-      "ms": 262,
+      "ms": 396,
       "tools": [
         "view_cart",
         "search_restaurants"
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 37,
       "pass": true,
-      "ms": 377,
+      "ms": 479,
       "tools": [
         "view_cart",
         "search_restaurants"
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 38,
@@ -644,7 +828,7 @@
         "success": true,
         "quantity": 1,
         "stage": "final",
-        "total": 204,
+        "total": 270,
         "tools": [
           "view_cart",
           "search_restaurants",
@@ -653,10 +837,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1398
+        "ms": 1508
       },
       "pass": true,
-      "ms": 302,
+      "ms": 718,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -664,12 +848,19 @@
       ],
       "violations": [],
       "issues": [],
-      "usage": []
+      "usage": [
+        {
+          "model": "MiniLM · semantic ranking",
+          "local": true,
+          "input": 0,
+          "output": 0
+        }
+      ]
     },
     {
       "id": 39,
       "pass": true,
-      "ms": 250,
+      "ms": 411,
       "tools": [
         "view_cart"
       ],
@@ -680,7 +871,7 @@
     {
       "id": 40,
       "pass": true,
-      "ms": 458,
+      "ms": 396,
       "tools": [
         "view_cart"
       ],

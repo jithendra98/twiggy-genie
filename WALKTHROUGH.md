@@ -19,3 +19,11 @@ Use a fresh Pune profile and request ten paneer biryanis. Inspect the unchanged 
 **Ask or act?** A specific request with a compatible result can update the cart. Ambiguous references need one question. Changing a hard constraint needs permission. The user always sees a preview before checkout.
 
 **What failed?** The first search implementation matched words across unrelated fields. In Delhi, “Biryani Express” could turn an unrelated chicken dish into a match for chicken biryani. A second failing Hinglish test exposed the same issue with “Dosa” in restaurant names. Full restaurant names are now matched separately. Exact dish requests with no suitable inventory return alternatives or an explanation. The strict benchmark still counts missing exact dishes as misses. See tests/main.test.ts and tests/flows.test.ts.
+
+## Twenty-minute practice
+
+- **0–4 minutes** · Show the official import, explain the three checksums and demonstrate an authenticated search.
+- **4–8 minutes** · Trace a chat turn from web/main.tsx through src/app.ts, src/agent.ts and src/mcp.ts. Show a quantity change, a cheaper option and a refusal. Discuss when AI search is disabled or unavailable.
+- **8–12 minutes** · Follow preview and placement through src/commerce.ts and src/schema.sql. Explain the row lock, snapshot, extra approval, expiry and consumed ID. Demonstrate the simultaneous checkout test.
+- **12–16 minutes** · Show guest contributions, host review, voice drafting and the order status stream. Explain the distinction between synthetic browser speech tests and physical audio.
+- **16–20 minutes** · Open scripts/eval.ts and the report. Explain the strict score, separate alternative recovery and the official Intent 6 mismatch. A real regression appeared when fuzzy matching mistook a word in a general food request for a dish name. Skipping spelling suggestions for general meal requests fixed it. See the general-description regression in tests/flows.test.ts.
