@@ -19,6 +19,7 @@ jobs:
       - run: npm ci
       - run: npm run data:sample
       - run: npm run audit:data
+      - run: npm run model
       - run: npm run build
       - run: npm test
       - name: Exercise the browser
@@ -28,6 +29,7 @@ jobs:
             curl -fsS http://127.0.0.1:3030/health && break
             sleep 1
           done
+          npm run test:ai
           npm run verify:mcp
           npm run test:browser
           npm run test:bonus

@@ -352,7 +352,7 @@ function App() {
     [busy, wait] = useState(false),
     [msgs, setMsgs] = useState<any[]>([]),
     [live, setLive] = useState(""),
-    [useAI, enableAI] = useState(false),
+    [useAI, enableAI] = useState(true),
     [voice, talk] = useState(false),
     [mic, listen] = useState(false),
     [language, lang] = useState("en-IN"),
@@ -906,15 +906,8 @@ function App() {
                 <button
                   type="button"
                   aria-pressed={useAI}
-                  onClick={() => {
-                    if (useAI) enableAI(false);
-                    else if (
-                      window.confirm(
-                        "Enable optional AI search for this session? Food queries may be sent via Vercel AI Gateway to NVIDIA, which may retain them for model improvement. Keep private details out of messages. You can switch this off anytime.",
-                      )
-                    )
-                      enableAI(true);
-                  }}
+                  title="Rank compatible dishes with MiniLM on Twiggy. No third-party AI API."
+                  onClick={() => enableAI(!useAI)}
                 >
                   AI search {useAI ? "on" : "off"}
                 </button>

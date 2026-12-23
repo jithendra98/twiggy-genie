@@ -1,4 +1,4 @@
-// Send only a synthetic query after opting into the free gateway.
+// Only synthetic data is used. No external inference provider.
 import assert from "node:assert/strict";
 const base = process.env.BASE_URL || "http://127.0.0.1:3030";
 const post = (path, body, token) =>
@@ -41,8 +41,8 @@ try {
   assert(result && !result.order && !result.preview);
   assert(!events.some((x) => ["place_order", "add_to_cart"].includes(x.tool)));
   assert(
-    events.some((x) => x.usage?.free),
-    "Gateway unavailable or model did not respond",
+    events.some((x) => x.usage?.local && x.usage.model.includes("MiniLM")),
+    "Local model did not respond",
   );
   assert(
     result.options?.every(

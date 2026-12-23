@@ -252,15 +252,17 @@ test("general descriptions and time phrases don't trigger spelling corrections",
   assert(r.preview, r.text);
   assert(r.preview.total <= 450 && r.preview.eta_minutes <= 30);
 });
-test("cloud adapter fails closed if token pricing changes", async () => {
-  const { freeToolModel } = await import("../src/agent.ts");
-  const m = {
-    id: "nvidia/nemotron-3.5-lightning-free",
-    tags: ["tool-use"],
-    pricing: { input: "0", output: "0" },
-  };
-  assert(freeToolModel(m));
-  assert(!freeToolModel({ ...m, pricing: { input: "0", output: "0.001" } }));
-  assert(!freeToolModel({ ...m, pricing: { input: "0" } }));
-  assert(!freeToolModel({ ...m, id: "different" }));
+test("returned choices preserve explicit dietary exclusions and delivery limits", async () => {
+  const { say } = await session();
+  const r = await say(
+    "show me the quickest vegetarian lunch without dairy under 500 in 45 minutes",
+  );
+  assert(r.options?.length);
+  for (const x of r.options)
+    assert(
+      x.veg_type === "veg" &&
+        x.eta_minutes <= 45 &&
+        x.price <= 500 &&
+        !x.allergens.includes("dairy"),
+    );
 });

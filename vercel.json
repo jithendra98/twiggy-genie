@@ -6,7 +6,7 @@
   "functions": {
     "api/handler.mjs": {
       "maxDuration": 60,
-      "includeFiles": "{data/provisional/*.json,src/schema.sql,reports/eval.json,server-build/*.mjs}"
+      "includeFiles": "{data/provisional/*.json,src/schema.sql,reports/eval.json,server-build/*,node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm}"
     }
   },
   "rewrites": [

@@ -19,41 +19,8 @@ const intent = z.object({
   budget: z.number().nonnegative().nullable(),
   eta: z.number().nonnegative().nullable(),
 });
-const gateway = "https://ai-gateway.vercel.sh/v1";
-const freeModel = "nvidia/nemotron-3.5-lightning-free";
-export function freeToolModel(m: any) {
-  return (
-    m?.id === freeModel &&
-    m.tags?.includes("tool-use") &&
-    m.pricing?.input === "0" &&
-    m.pricing?.output === "0" &&
-    Object.values(m.pricing).every((v) => v === "0")
-  );
-}
-async function interpret(text: string, send: (o: any) => void, oidc?: string) {
-  if (oidc) {
-    if (
-      text.length > 280 ||
-      /@|https?:|\d{5}|\b(?:address|street|token|password|phone|apartment|flat|road)\b/i.test(
-        text,
-      )
-    ) {
-      send({ notice: "Keeping this request local." });
-      return;
-    }
-    try {
-      const r = await fetch(gateway + "/models", {
-        cache: "no-store",
-        signal: AbortSignal.timeout(4000),
-      });
-      if (!r.ok || !((await r.json()) as any).data.some(freeToolModel))
-        throw Error();
-    } catch {
-      send({ notice: "Free pricing unavailable. Using local search." });
-      return;
-    }
-  }
-  if (!oidc && process.env.OLLAMA_MODEL) {
+async function interpret(text: string, send: (o: any) => void) {
+  if (process.env.OLLAMA_MODEL) {
     try {
       const model = process.env.OLLAMA_MODEL;
       const response = await fetch("http://127.0.0.1:11434/api/chat", {
@@ -91,29 +58,24 @@ async function interpret(text: string, send: (o: any) => void, oidc?: string) {
       send({ notice: "Local model unavailable. Using rule-based parsing." });
     }
   }
-  if (!oidc && !process.env.LLM_KEY) return;
-  for (const prefix of oidc ? ["GATEWAY"] : ["LLM", "FALLBACK"]) {
-    const key = oidc || process.env[prefix + "_KEY"],
-      model = oidc ? freeModel : process.env[prefix + "_MODEL"];
+  if (!process.env.LLM_KEY) return;
+  for (const prefix of ["LLM", "FALLBACK"]) {
+    const key = process.env[prefix + "_KEY"],
+      model = process.env[prefix + "_MODEL"];
     if (!key || !model) continue;
     try {
-      const endpoint = oidc
-        ? gateway + "/chat/completions"
-        : process.env[prefix + "_URL"] ||
-          "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+      const endpoint =
+        process.env[prefix + "_URL"] ||
+        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
       const response = await fetch(endpoint, {
         method: "POST",
-        signal: AbortSignal.timeout(12000),
-        redirect: "error",
+        signal: AbortSignal.timeout(8000),
         headers: {
           Authorization: "Bearer " + key,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
           model,
-          ...(oidc
-            ? { max_tokens: 400, reasoning: { effort: "none" }, temperature: 0 }
-            : {}),
           messages: [
             {
               role: "system",
@@ -135,30 +97,11 @@ async function interpret(text: string, send: (o: any) => void, oidc?: string) {
           tool_choice: "required",
         }),
       });
-      if (!response.ok) {
-        if (oidc) {
-          const body: any = await response.json().catch(() => ({}));
-          const reason = String(body.error?.code || body.error?.type || "");
-          const category = /^[a-z_]{3,45}$/.test(reason)
-            ? reason
-            : "unavailable";
-          send({
-            notice:
-              "AI search " +
-              response.status +
-              " (" +
-              category +
-              "). Continuing with local search.",
-          });
-          return;
-        }
-        continue;
-      }
+      if (!response.ok) continue;
       const data: any = await response.json();
       send({
         usage: {
           model,
-          free: !!oidc,
           input: data.usage?.prompt_tokens,
           output: data.usage?.completion_tokens,
         },
@@ -166,14 +109,7 @@ async function interpret(text: string, send: (o: any) => void, oidc?: string) {
       const fn = data.choices[0].message.tool_calls[0].function;
       if (fn.name === "search_restaurants")
         return intent.parse(JSON.parse(fn.arguments));
-    } catch (e) {
-      if (oidc)
-        send({
-          notice:
-            e instanceof Error && e.name === "TimeoutError"
-              ? "AI search timed out."
-              : "Could not validate AI search results.",
-        });
+    } catch {
       continue;
     }
   }
@@ -204,7 +140,7 @@ export async function chat(
   base: string,
   text: string,
   send: (e: any) => void,
-  oidc?: string,
+  useAI = true,
 ) {
   const u = await user(db, uid),
     p = u.profile,
@@ -649,9 +585,9 @@ export async function chat(
         q,
       );
     const parsed =
-      pick || usual || replace || named || (known && !oidc)
+      pick || usual || replace || known
         ? undefined
-        : await interpret(text, send, oidc);
+        : await interpret(text, send);
     if (parsed?.budget)
       s.budget = Math.min(s.budget ?? Infinity, parsed.budget);
     if (parsed?.eta) s.eta = Math.min(s.eta ?? Infinity, parsed.eta);
@@ -689,6 +625,40 @@ export async function chat(
       : "";
     let keyword = named || terms.join(" ") || inferred;
     if (!pick) delete s.options;
+    let similarity: Map<string, number> | undefined;
+    if (
+      useAI &&
+      !pick &&
+      !usual &&
+      !named &&
+      !replace &&
+      !process.env.DISABLE_EMBEDDINGS
+    ) {
+      try {
+        const { similarities } = await import("./semantic.ts");
+        similarity = await similarities(q);
+        send({
+          usage: {
+            model: "MiniLM · semantic ranking",
+            local: true,
+            input: 0,
+            output: 0,
+          },
+        });
+      } catch {
+        send({
+          notice: "Semantic ranking unavailable. Using catalogue search.",
+        });
+      }
+    }
+    const conceptOnly =
+      !keyword &&
+      !known &&
+      !pick &&
+      !replace &&
+      !usual &&
+      similarity &&
+      Math.max(...similarity.values()) >= 0.38;
     if (!keyword && !pick && !usual && !replace) {
       const suggestion =
         /\b(something|anything|kuch|breakfast|snacks?|lunch|dinner|meal|meals|food|surprise me)\b/.test(
@@ -703,6 +673,7 @@ export async function chat(
         });
       }
       if (
+        !conceptOnly &&
         /\b(order|bring|buy|add|get)\b/.test(q) &&
         !/(?:spicy|mild|meal|food|snack|breakfast|lunch|dinner|anything|something|kuch|surprise me|quick|vegetarian|jain|\bveg\b)/.test(
           q,
@@ -719,7 +690,8 @@ export async function chat(
       !replace &&
       !usual &&
       /\b(?:order|bring|add|get|buy)\b/.test(q) &&
-      !known
+      !known &&
+      !conceptOnly
     )
       return await clarify(
         "What dish or cuisine did you have in mind?",
@@ -779,6 +751,7 @@ export async function chat(
         "Cart badal gaya. Kya dhundhu?",
       );
     if (
+      !conceptOnly &&
       !keyword &&
       !wanted &&
       !replace &&
@@ -817,12 +790,17 @@ export async function chat(
             (target.id !== d.id && target.restaurant_id === d.restaurant_id)) &&
           (!current.restaurant || d.restaurant_id === current.restaurant.id),
       );
+    const semanticScore = (d: any) =>
+      similarity?.get(d.name.split(" (")[0].toLowerCase()) ?? 0;
+    if (conceptOnly)
+      choices = choices.filter((d: any) => semanticScore(d) >= 0.34);
     const score = (d: any) =>
       sortKey
         ? sortKey === "rating"
           ? d.rating
           : -d[sortKey]
-        : d.rating * 5 -
+        : (conceptOnly ? 45 : 5) * semanticScore(d) +
+          d.rating * 5 -
           d.eta_minutes * (/quick|jaldi/.test(q) ? 1 : 0.15) -
           d.price * 0.008 +
           (hot ? d.spice_level : 0) +
@@ -941,7 +919,8 @@ export async function chat(
       !pick &&
       !usual &&
       !replace &&
-      ((!!parsed && !terms.length) ||
+      (conceptOnly ||
+        (!!parsed && !terms.length) ||
         !/\b(order|add|get|buy|bring|chahiye|mangao|kar do|choose|pick)\b/.test(
           q,
         ))
