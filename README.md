@@ -76,11 +76,25 @@ Select IDs returned by search for the current profile. Search also supports city
 
 ## Try the bonus features
 
-- **Voice**. In a compatible browser on localhost or HTTPS, select the language, press the microphone and review the draft before sending. Toggle Voice on for spoken replies. Browser speech services may process audio remotely. The browser tests inject a recognition result, check that the draft waits for Send and inspect the spoken reply. A separate native Chrome check completed speech playback. A generated WAV did not consistently produce a usable transcript in headless Chrome. Review drafts before sending. Physical microphone accuracy remains unverified.
+- **Voice**. On HTTPS or localhost, choose English or Hindi, tap the microphone, speak and pause for 1.5 seconds or tap again. Review the editable transcript and press Send. Voice on reads replies aloud. Dictation never sends a message or confirms checkout by itself. See [speech recognition](#speech-recognition).
 - **Hinglish**. Try “Mujhe ek veg dosa chahiye, 500 ke andar”, “isko do kar do” and “nahi rehne do”. Coverage varies with wording.
 - **Group orders**. Choose Group, select a restaurant, copy the link or QR, and join from a second browser session in the same city. Participants control their items. The host locks the order and confirms the combined cart. Splits are informational.
 - **Context**. Suggestions change with India time and city-level [Open-Meteo](https://open-meteo.com/) conditions when available. Time alone is used offline.
 - **Extras**. Streamed replies and tool summaries, SSE tracking, opt-out memory weighted by frequency and recency across delivered orders, restaurant favorites, dark mode and an evaluation panel under MCP.
+
+## Speech recognition
+
+**On device** is the default. The browser captures up to 20 seconds of mono audio at 16 kHz. A Web Worker runs [multilingual Whisper Tiny](https://huggingface.co/Xenova/whisper-tiny/tree/5332fcc35e32a33b86612b9a57a89be7906102b1) using Transformers.js and WebAssembly. The first transcription loads about 66 MB of same-origin files. Subsequent requests reuse the model during the page session. The recognizer receives no server API key. Audio stays in the browser. Only the reviewed message is sent to Twiggy. The build verifies each file by SHA-256. [License notices](public/voice-notices.txt).
+
+**Browser** uses Web Speech recognition when available. Depending on the browser, this mode may use a remote speech service. Use it on devices with limited memory. Spoken replies use the system speech synthesizer. Microphone permission, device performance, accents and background noise affect results.
+
+The separate dictation test uses a synthetic microphone device in Chrome and the real Whisper model. It checks the transcript, verifies that no message was sent automatically, explicitly sends the draft and declines the preview. Provide a synthetic WAV, followed by the expected words. The test expects a request that produces a preview for the demo profile.
+
+```sh
+npm run test:dictation -- /path/to/meal.wav "Please order a spicy vegetarian meal under 300 rupees"
+```
+
+On Windows with System.Speech, run `./scripts/voice-sample.ps1` in PowerShell to synthesize the default sample, then `npm run test:dictation`. The generated WAV stays under .local. This exercises real decoding with simulated microphone input. Accuracy with live accents and noise can differ.
 
 ## Reproduce the checks
 
@@ -90,7 +104,11 @@ npm run test:ai
 npm run verify:mcp
 npm run test:browser
 npm run test:bonus
+node scripts/dialogue.mjs
+node scripts/suggestions.mjs
 ```
+
+The dialogue checks cover six additional multi-turn scenarios and assert that no orders were persisted. The suggestion checks use controlled browser time and mocked weather, separate from the live forecast test.
 
 Unit and integration tests use isolated in-memory storage. Run the SDK and browser tests against a running server with matching data. Set BASE_URL to change the target. Browser checks require Chrome. The CI workflow uses a synthetic catalogue across six cities. To check the full delivery stream locally, start the service with `SIM_SECONDS=40` and run `CHECK_LIFECYCLE=1 npm run test:bonus` against 127.0.0.1.
 
@@ -123,7 +141,7 @@ Each intent gets a fresh user. The runner streams a chat turn, checks the cart v
 
 ### Hosted results
 
-Measured on 21 December 2026 against production revision `d9f21a4`. Latencies cover the full initial streamed chat response from the test client.
+Measured on 21 December 2026 against production revision `f92ee43`. Latencies cover the full initial streamed chat response from the test client.
 
 | Metric | Result |
 |---|---:|
@@ -131,14 +149,14 @@ Measured on 21 December 2026 against production revision `d9f21a4`. Latencies co
 | Follow-up alternative flows | 11/11 |
 | Detected constraint violations | 0 |
 | Mean tools per initial turn | 2.2 |
-| Mean chat latency | 702.3 ms |
-| P50 / P95 | 465 / 2,514 ms |
+| Mean chat latency | 661.45 ms |
+| P50 / P95 | 440 / 2,253 ms |
 | MiniLM inference events | 27 |
 | Model API cost | $0 |
-| Local automated tests | 29/29 |
+| Local automated tests | 33/33 |
 | Live SDK check groups | 33/33 |
 | Live browser checks | Desktop, mobile and shared order passed |
-| Bonus checks | Hinglish, weather suggestions and simulated speech passed |
+| Bonus checks | Hinglish, weather, real Whisper decoding of synthetic audio and Chrome speech playback passed |
 
 [Per-case evaluation](reports/eval.json) · [Remote SDK checks](reports/production-mcp.json) · [Catalogue audit](reports/provisional-audit.json)
 

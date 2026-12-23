@@ -18,14 +18,14 @@ Pass the returned token as `Authorization: Bearer <token>`. Keep this header pri
 
 1. Select **Try a demo order**. Ask “Order spicy vegetarian food under ₹300 within 30 minutes, no peanuts”. Check the tool trace and preview before answering.
 2. Say “make it two”. If Genie requests a higher limit, approve only if desired. Decline checkout and check Orders. Then request a new preview and confirm to see the simulator.
-3. Start a fresh chat with “Mujhe ek veg dosa chahiye, 500 ke andar”. Try voice drafting in a supported browser. The microphone requires browser permission. Suggestions use local India time with weather when available.
+3. Start a fresh chat with “Mujhe ek veg dosa chahiye, 500 ke andar”. Choose On device and tap the mic. Allow about 66 MB for the first speech model download. The microphone requires browser permission. Suggestions use local India time with weather when available.
 4. Select Group and invite a second browser profile in the same city. Add an item as a guest, lock as host and review the total.
 
 ## Evidence
 
 The [production benchmark](reports/eval.json) recorded 34/40 strict initial successes with zero detected violations. All six unavailable requests completed the separate alternative-choice test. Each recovery ends with a decline to check that no order was placed. The three official JSON files match the [audited v1 ZIP](data/README.md) byte for byte. Intent 6 names a restaurant absent from that archive.
 
-MiniLM ran on 27 initial turns. The other turns included clarifications and refusals. All 29 automated tests passed, and the hosted desktop, mobile and group checks passed. Chrome played a native spoken reply. The automated input test uses a simulated transcript. Native recognition of generated speech was inconsistent.
+MiniLM ran on 27 initial turns. The other turns included clarifications and refusals. All 33 automated tests passed, and the hosted desktop, mobile and group checks passed. Chrome played a native spoken reply. The default on-device Whisper recognizer correctly transcribed a synthesized microphone stream in Chrome. The transcript waited for Send, opened a preview and was declined. The alternate browser speech mode is tested separately with a simulated transcript. Physical microphone quality varies.
 
 The [remote SDK run](reports/production-mcp.json) covered all eight tools, simultaneous checkout, invalid and reused previews, account isolation, closed restaurants and all seven allergen categories. MCP Inspector independently discovered all eight tools and returned a structured empty cart for a fresh user.
 

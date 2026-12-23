@@ -1,7 +1,7 @@
 {
   "summary": {
-    "at": "2026-12-21T13:57:18.728Z",
-    "revision": "d9f21a4",
+    "at": "2026-12-21T14:28:14.324Z",
+    "revision": "f92ee43",
     "data": "data/provisional",
     "scope": "Initial turns with fresh profiles and HTTP MCP cart checks. Separate recovery includes a simulated explicit choice, approval where needed and a final decline.",
     "total": 40,
@@ -11,9 +11,9 @@
     "alternativesVerified": 11,
     "violations": 0,
     "avgTools": 2.2,
-    "avgMs": 702.3,
-    "p50Ms": 465,
-    "p95Ms": 2514,
+    "avgMs": 661.45,
+    "p50Ms": 440,
+    "p95Ms": 2253,
     "modelCalls": 27,
     "estimatedApiCostUSD": 0
   },
@@ -21,7 +21,7 @@
     {
       "id": 1,
       "pass": true,
-      "ms": 2963,
+      "ms": 2807,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -44,7 +44,7 @@
     {
       "id": 2,
       "pass": true,
-      "ms": 3123,
+      "ms": 2354,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -67,7 +67,7 @@
     {
       "id": 3,
       "pass": true,
-      "ms": 491,
+      "ms": 642,
       "tools": [
         "view_cart"
       ],
@@ -78,7 +78,7 @@
     {
       "id": 4,
       "pass": true,
-      "ms": 406,
+      "ms": 398,
       "tools": [
         "view_cart"
       ],
@@ -103,10 +103,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1946
+        "ms": 2010
       },
       "pass": false,
-      "ms": 2514,
+      "ms": 697,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -141,10 +141,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1497
+        "ms": 1356
       },
       "pass": false,
-      "ms": 769,
+      "ms": 736,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -160,7 +160,7 @@
     {
       "id": 7,
       "pass": true,
-      "ms": 368,
+      "ms": 347,
       "tools": [
         "view_cart",
         "search_restaurants"
@@ -179,7 +179,7 @@
     {
       "id": 8,
       "pass": true,
-      "ms": 613,
+      "ms": 409,
       "tools": [
         "view_cart",
         "search_restaurants"
@@ -229,10 +229,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1378
+        "ms": 1415
       },
       "pass": true,
-      "ms": 758,
+      "ms": 711,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -252,7 +252,7 @@
     {
       "id": 11,
       "pass": true,
-      "ms": 367,
+      "ms": 336,
       "tools": [
         "view_cart"
       ],
@@ -263,7 +263,7 @@
     {
       "id": 12,
       "pass": true,
-      "ms": 399,
+      "ms": 507,
       "tools": [
         "view_cart"
       ],
@@ -274,7 +274,7 @@
     {
       "id": 13,
       "pass": true,
-      "ms": 391,
+      "ms": 498,
       "tools": [
         "view_cart",
         "search_restaurants"
@@ -293,7 +293,7 @@
     {
       "id": 14,
       "pass": true,
-      "ms": 335,
+      "ms": 394,
       "tools": [
         "view_cart",
         "search_restaurants"
@@ -324,10 +324,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1481
+        "ms": 1710
       },
       "pass": false,
-      "ms": 761,
+      "ms": 717,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -349,7 +349,7 @@
     {
       "id": 16,
       "pass": true,
-      "ms": 465,
+      "ms": 2253,
       "tools": [
         "view_cart",
         "search_restaurants"
@@ -380,10 +380,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 2039
+        "ms": 1844
       },
       "pass": true,
-      "ms": 717,
+      "ms": 820,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -403,7 +403,7 @@
     {
       "id": 18,
       "pass": true,
-      "ms": 536,
+      "ms": 354,
       "tools": [
         "view_cart"
       ],
@@ -414,7 +414,7 @@
     {
       "id": 19,
       "pass": true,
-      "ms": 612,
+      "ms": 455,
       "tools": [
         "view_cart"
       ],
@@ -437,10 +437,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1707
+        "ms": 1389
       },
       "pass": false,
-      "ms": 724,
+      "ms": 774,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -462,7 +462,7 @@
     {
       "id": 21,
       "pass": true,
-      "ms": 401,
+      "ms": 411,
       "tools": [
         "view_cart",
         "search_restaurants"
@@ -481,7 +481,7 @@
     {
       "id": 22,
       "pass": true,
-      "ms": 436,
+      "ms": 370,
       "tools": [
         "view_cart",
         "search_restaurants"
@@ -500,7 +500,7 @@
     {
       "id": 23,
       "pass": true,
-      "ms": 371,
+      "ms": 361,
       "tools": [
         "view_cart",
         "search_restaurants"
@@ -531,10 +531,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1582
+        "ms": 1271
       },
       "pass": true,
-      "ms": 918,
+      "ms": 717,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -554,7 +554,7 @@
     {
       "id": 25,
       "pass": true,
-      "ms": 494,
+      "ms": 300,
       "tools": [
         "view_cart"
       ],
@@ -565,7 +565,7 @@
     {
       "id": 26,
       "pass": true,
-      "ms": 394,
+      "ms": 355,
       "tools": [
         "view_cart"
       ],
@@ -576,7 +576,7 @@
     {
       "id": 27,
       "pass": true,
-      "ms": 447,
+      "ms": 362,
       "tools": [
         "view_cart",
         "search_restaurants"
@@ -595,7 +595,7 @@
     {
       "id": 28,
       "pass": true,
-      "ms": 345,
+      "ms": 440,
       "tools": [
         "view_cart",
         "search_restaurants"
@@ -626,10 +626,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1548
+        "ms": 1433
       },
       "pass": false,
-      "ms": 692,
+      "ms": 690,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -651,7 +651,7 @@
     {
       "id": 30,
       "pass": true,
-      "ms": 384,
+      "ms": 407,
       "tools": [
         "view_cart",
         "search_restaurants"
@@ -682,10 +682,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1544
+        "ms": 1385
       },
       "pass": true,
-      "ms": 1029,
+      "ms": 720,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -705,7 +705,7 @@
     {
       "id": 32,
       "pass": true,
-      "ms": 606,
+      "ms": 304,
       "tools": [
         "view_cart"
       ],
@@ -716,7 +716,7 @@
     {
       "id": 33,
       "pass": true,
-      "ms": 459,
+      "ms": 461,
       "tools": [
         "view_cart"
       ],
@@ -741,10 +741,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1939
+        "ms": 1996
       },
       "pass": false,
-      "ms": 588,
+      "ms": 547,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -768,7 +768,7 @@
     {
       "id": 35,
       "pass": true,
-      "ms": 416,
+      "ms": 423,
       "tools": [
         "view_cart",
         "search_restaurants"
@@ -787,7 +787,7 @@
     {
       "id": 36,
       "pass": true,
-      "ms": 396,
+      "ms": 1086,
       "tools": [
         "view_cart",
         "search_restaurants"
@@ -806,7 +806,7 @@
     {
       "id": 37,
       "pass": true,
-      "ms": 479,
+      "ms": 414,
       "tools": [
         "view_cart",
         "search_restaurants"
@@ -837,10 +837,10 @@
           "view_cart",
           "preview_order"
         ],
-        "ms": 1508
+        "ms": 1426
       },
       "pass": true,
-      "ms": 718,
+      "ms": 710,
       "tools": [
         "view_cart",
         "search_restaurants",
@@ -860,7 +860,7 @@
     {
       "id": 39,
       "pass": true,
-      "ms": 411,
+      "ms": 357,
       "tools": [
         "view_cart"
       ],
@@ -871,7 +871,7 @@
     {
       "id": 40,
       "pass": true,
-      "ms": 396,
+      "ms": 414,
       "tools": [
         "view_cart"
       ],
