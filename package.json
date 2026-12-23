@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "npm run build && npm start",
     "demo": "node --import tsx scripts/demo.ts",
+    "test:dictation": "node scripts/dictation.mjs",
     "test:bonus": "node scripts/bonus.mjs",
     "test:browser": "node scripts/browser.mjs && node scripts/group-browser.mjs",
     "data:sample": "node scripts/catalogue.mjs",
@@ -16,7 +17,7 @@
     "model": "node scripts/model.ts",
     "test:ai": "node scripts/check-ai.mjs",
     "build:vercel": "node scripts/catalogue.mjs --neon && npm run model && npm run build && npm run bundle",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/voice-assets.mjs",
     "start": "tsx src/server.ts",
     "audit:data": "node scripts/audit.mjs",
     "test": "tsx --import ./tests/setup.mjs --test --test-concurrency=1 tests/*.test.ts",

@@ -266,3 +266,59 @@ test("returned choices preserve explicit dietary exclusions and delivery limits"
         !x.allergens.includes("dairy"),
     );
 });
+test("voice numbers and cumulative price and time limits stay distinct", async () => {
+  const { say } = await session({ ...profile, budget: 2000 });
+  const a = await say(
+    "Please order two dosas under eight hundred and fifty rupees in forty five minutes",
+  );
+  assert(a.preview, a.text);
+  assert.equal(a.preview.items[0].quantity, 2);
+  assert(a.preview.total <= 850 && a.preview.eta_minutes <= 45);
+  assert(!(await say("no")).order);
+});
+test("quantity and dish survive a follow-up search with new price or allergy constraints", async () => {
+  const { say } = await session({ ...profile, budget: 2000 });
+  const first = await say("show me two dosas under one thousand rupees");
+  assert(first.options.length);
+  const second = await say("now under eight hundred rupees");
+  assert(second.options?.length, second.text);
+  assert(
+    second.options.every(
+      (x: any) => /dosa/i.test(x.name) && 2 * x.price <= 800,
+    ),
+  );
+  const third = await say("without peanuts");
+  assert(
+    third.options.length &&
+      third.options.every(
+        (x: any) => /dosa/i.test(x.name) && !x.allergens.includes("peanut"),
+      ),
+  );
+  const chosen = await say("second");
+  if (third.options.length >= 2)
+    assert.equal(chosen.preview.items[0].quantity, 2);
+  else assert(chosen.clarification);
+});
+test("unrelated removal, unsupported allergies and invalid choices cannot change a cart", async () => {
+  const { say } = await session();
+  const a = await say("order dosa");
+  assert(a.preview);
+  for (const text of [
+    "remove paneer",
+    "remove pizza",
+    "order dosa I am allergic to saffron",
+    "order dosa without sesame",
+  ]) {
+    const rejected = await say(text);
+    assert(rejected.refusal || rejected.clarification, text);
+    assert.equal((await say("review")).preview.total, a.preview.total);
+  }
+});
+test("Hindi dictation preserves a whole dish name, count and rupee limit", async () => {
+  const { say } = await session({ ...profile, budget: 1000 });
+  const a = await say("मुझे दो डोसा आठ सौ रुपये के अंदर चाहिए");
+  assert(a.preview, a.text);
+  assert.equal(a.preview.items[0].quantity, 2);
+  assert.match(a.preview.items[0].name, /dosa/i);
+  assert(a.preview.total <= 800);
+});

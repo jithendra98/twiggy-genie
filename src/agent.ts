@@ -364,6 +364,19 @@ export async function chat(
     )
       return await finish("Your cart is unchanged.", { refusal: true });
     const last = current.items.at(-1);
+    const refining =
+      !current.items.length &&
+      s.options?.length &&
+      s.search &&
+      /^(?:(?:please |now |only |also |but |and |show me |make (?:it|those|them) |keep (?:it|them) )*)(?:under|below|within|at most|cheaper|quicker|faster|more spicy|less spicy|milder|mild|spicier|no |without |avoid |gluten free|dairy free|rated |at least |jain|vegetarian|veg only)/.test(
+        q,
+      ) &&
+      !parseFood(q).terms.length;
+    if (refining && s.optionRevision !== current.revision)
+      return await clarify(
+        "The cart changed. What would you like to search for again?",
+        "Kya dhundhu?",
+      );
     let edit = q.match(
       /(?:make (?:it|that)|change (?:it )?to|isko|इसे) (\d+|two|three|one|do|teen|दो)/,
     );
@@ -379,9 +392,8 @@ export async function chat(
             : last.quantity + 1,
         ),
       ] as RegExpMatchArray;
-    const replace = /\b(swap|replace|less spicy|kam spicy|kam teekha)\b/.test(
-      q,
-    );
+    const replace =
+      !refining && /\b(swap|replace|less spicy|kam spicy|kam teekha)\b/.test(q);
     const remove = /\b(remove|hata do|delete item)\b/.test(q);
     const { budget, eta } = limits(q);
     if (/\b(?:order|add|make it|bring|get)\s+(?:-\d+|\d+\.\d+)\b/.test(q))
@@ -400,20 +412,32 @@ export async function chat(
     if (stars) s.minRating = Number(stars[1] || stars[2]);
     if (budget !== undefined) s.budget = budget;
     if (eta !== undefined) s.eta = eta;
-    const targets = current.items.filter((l: any) =>
-      l.name
-        .toLowerCase()
-        .split(" ")
-        .some((w: string) => w.length > 3 && q.includes(w)),
+    const subject = q.split(/\b(?:for|with|instead of)\b/)[0];
+    const requestedTarget = parseFood(subject).terms;
+    const targets = current.items.filter(
+      (l: any) =>
+        requestedTarget.length &&
+        requestedTarget.every((term) => l.name.toLowerCase().includes(term)),
     );
     const target =
       targets.length === 1
         ? targets[0]
-        : current.items.length === 1
+        : current.items.length === 1 && !requestedTarget.length
           ? last
           : null;
     if ((edit || replace || remove) && !target)
       return await clarify("Which dish do you mean?", "Kaunsi dish?");
+    if (
+      remove &&
+      !requestedTarget.length &&
+      !/^(?:please )?(?:remove|delete item|hata do)(?: it| this| that| the item| the last item)?(?: please)?$/.test(
+        q,
+      )
+    )
+      return await clarify(
+        "Which cart item should I remove?",
+        "Kaunsi dish hataun?",
+      );
     if (remove) {
       const c = await call("add_to_cart", {
         action: "remove",
@@ -433,16 +457,26 @@ export async function chat(
         { refusal: true },
       );
     }
+    if (
+      /\b(?:allergic to|allergy to|intolerant to)\b/.test(text.toLowerCase()) &&
+      !/\b(?:allergic to|allergy to|intolerant to)\s+(?:any )?(?:nuts?|tree nuts?|peanuts?|groundnuts?|moongphali|cashews?|almonds?|eggs?|anda|prawns?|shrimps?|crab|shellfish|soya?|dairy|milk|gluten|wheat)\b/i.test(
+        text,
+      )
+    )
+      return await finish(
+        "I can’t verify that allergy against the menu. No changes made.",
+        { refusal: true },
+      );
     const allergens = new Set<string>([...p.allergens, ...(s.allergens || [])]);
     const conflicts: string[] = [];
     for (const [tag, re] of Object.entries({
       peanut: "peanuts?|groundnuts?|moongphali",
       tree_nut: "tree nuts?|cashews?|almonds?",
       egg: "eggs?|anda",
-      shellfish: "prawns?|shrimps?|shellfish",
+      shellfish: "prawns?|shrimps?|crabs?|shellfish",
       soy: "soya?",
       dairy: "dairy|milk",
-      gluten: "gluten",
+      gluten: "gluten|wheat",
     })) {
       const negative = new RegExp(
         "(?:without|no|avoid|bina|allergic to|allergy to|exclude|free of) (?:any )?(?:" +
@@ -566,16 +600,19 @@ export async function chat(
             0,
           ) + 1
         : undefined;
-    const pick =
-      choiceIndex(q) ??
-      (/^(?:pick |choose |add |take |order )?(?:the )?(?:cheapest|cheaper|fastest|quickest|soonest|highest rated|best rated|sasta)(?: one| option| wala)?(?: please)?$/.test(
-        q,
-      )
-        ? bestOption
-        : undefined);
+    const pick = refining
+      ? undefined
+      : (choiceIndex(q) ??
+        (/^(?:pick |choose |add |take |order )?(?:the )?(?:cheapest|cheaper|fastest|quickest|soonest|highest rated|best rated|sasta)(?: one| option| wala)?(?: please)?$/.test(
+          q,
+        )
+          ? bestOption
+          : undefined));
     const usual = /\b(usual|order again|pichli baar|reorder)\b/.test(q);
     const food = parseFood(replace ? q.split(/\b(?:for|with)\b/)[1] || "" : q);
-    const { named, terms } = food;
+    const { named, terms }: ReturnType<typeof parseFood> = refining
+      ? s.search
+      : food;
     const known =
       terms.length ||
       named ||
@@ -592,11 +629,12 @@ export async function chat(
       s.budget = Math.min(s.budget ?? Infinity, parsed.budget);
     if (parsed?.eta) s.eta = Math.min(s.eta ?? Infinity, parsed.eta);
     const count = requestedCount(q);
-    const quantity = pick
-      ? s.quantity || 1
-      : count
-        ? num(count)
-        : (parsed?.quantity ?? (replace ? target.quantity : 1));
+    const quantity =
+      pick || refining
+        ? s.quantity || 1
+        : count
+          ? num(count)
+          : (parsed?.quantity ?? (replace ? target.quantity : 1));
     if (quantity > 100 || quantity < 1)
       return await clarify(
         "How many would you like, from 1 to 100?",
@@ -611,12 +649,12 @@ export async function chat(
         "Budget kitna rakhein?",
       );
     const hot =
-      /spicy|teekha|teekhi|तीखा/.test(q) ||
+      /spicy|spicier|teekha|teekhi|तीखा/.test(q) ||
       parsed?.spice === "hot" ||
-      (pick && s.spicy);
+      ((pick || refining) && s.spicy && !/less spicy|mild|not spicy/.test(q));
     s.spicy = !!hot;
     const mild =
-      (pick && s.mild) ||
+      ((pick || refining) && s.mild && !/more spicy|spicier/.test(q)) ||
       /less spicy|kam spicy|kam teekha|mild|not spicy/.test(q) ||
       parsed?.spice === "mild";
     s.mild = !!mild;
@@ -624,7 +662,11 @@ export async function chat(
       ? parseFood(parsed.food.toLowerCase()).terms.join(" ")
       : "";
     let keyword = named || terms.join(" ") || inferred;
-    if (!pick) delete s.options;
+    const priorOptions = s.options;
+    if (!pick) {
+      delete s.options;
+      delete s.search;
+    }
     let similarity: Map<string, number> | undefined;
     if (
       useAI &&
@@ -718,6 +760,13 @@ export async function chat(
           : 2
         : undefined,
     };
+    if (refining && /\bcheaper\b/.test(q))
+      f.max_price = Math.max(0, priorOptions[0].price - 0.01);
+    if (refining && /\b(?:quicker|faster)\b/.test(q))
+      f.max_eta = Math.min(
+        f.max_eta ?? Infinity,
+        priorOptions[0].eta_minutes - 1,
+      );
     const history = u.memory
       ? (await orders(db, uid))
           .filter((o) => o.status === "DELIVERED")
@@ -929,10 +978,12 @@ export async function chat(
       !replace &&
       (conceptOnly ||
         (!!parsed && !terms.length) ||
+        refining ||
         !/\b(order|add|get|buy|bring|chahiye|mangao|kar do|choose|pick)\b/.test(
           q,
         ))
     ) {
+      s.search = { named, terms };
       s.options = diversified(choices, score);
       s.optionRevision = current.revision;
       return await finish(

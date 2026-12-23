@@ -16,7 +16,11 @@ export function choiceIndex(q: string) {
   const n = q.match(
     /^(?:(?:choose|pick|take|add|select|option|number|i want|i'll take) )?(?:the )?(?:(?:option|number) )?#?(\d+|first|second|third|pehla|dusra|teesra)(?: one| option| wala)?(?: please)?$/,
   )?.[1];
-  return n ? Number(n) || 1 + (ordinals.indexOf(n) % 3) : undefined;
+  return n
+    ? /^\d+$/.test(n)
+      ? Number(n) || -1
+      : 1 + (ordinals.indexOf(n) % 3)
+    : undefined;
 }
 function canonical(w: string) {
   if (vocab.has(w)) return w;
@@ -84,10 +88,116 @@ const quantities = [
   "eleven",
   "twelve",
 ];
+const units = [
+  ...quantities,
+  "thirteen",
+  "fourteen",
+  "fifteen",
+  "sixteen",
+  "seventeen",
+  "eighteen",
+  "nineteen",
+];
+const tens = [
+  "twenty",
+  "thirty",
+  "forty",
+  "fifty",
+  "sixty",
+  "seventy",
+  "eighty",
+  "ninety",
+];
+const numericWords = [...units, ...tens, "hundred", "thousand"].join("|");
+const spoken = new RegExp(
+  "\\b(?:" +
+    numericWords +
+    ")(?:(?:[ -]+(?:and )?)(?:" +
+    numericWords +
+    "))*\\b",
+  "g",
+);
+function spokenNumbers(text: string) {
+  return text.replace(spoken, (phrase, offset) => {
+    // Preserve references like "the second one", which are resolved against displayed options.
+    if (
+      phrase === "one" &&
+      !/^\s+(?:minutes?|hours?|hundred|thousand|rupees?)\b/.test(
+        text.slice(offset + phrase.length),
+      )
+    )
+      return phrase;
+    let total = 0,
+      group = 0;
+    for (const w of phrase.split(/[ -]+/)) {
+      if (w === "and") continue;
+      if (w === "thousand") {
+        total += (group || 1) * 1000;
+        group = 0;
+      } else if (w === "hundred") group = (group || 1) * 100;
+      else if (tens.includes(w)) group += (tens.indexOf(w) + 2) * 10;
+      else group += units.indexOf(w);
+    }
+    return String(total + group);
+  });
+}
 export function normalizeRequest(text: string) {
-  return text
-    .normalize("NFKC")
-    .toLowerCase()
+  return spokenNumbers(
+    text
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/\b(?:half an hour|half hour)\b/g, "30 minutes")
+      .replace(/\b(?:an hour|one hour)\b/g, "60 minutes")
+      .replace(/\b(?:a couple of|a pair of)\b/g, "two")
+      .replace(
+        /(?<![\u0900-\u097f])(?:शून्य|तीन|दो|एक|चार|पाँच|पांच|छह|सात|आठ|नौ|दस|बीस|तीस|चालीस|पचास|सौ|हज़ार)(?![\u0900-\u097f])/g,
+        (w) =>
+          " " +
+          (
+            {
+              शून्य: "zero",
+              छह: "six",
+              सात: "seven",
+              आठ: "eight",
+              नौ: "nine",
+              दस: "ten",
+              बीस: "twenty",
+              तीस: "thirty",
+              चालीस: "forty",
+              पचास: "fifty",
+              तीन: "three",
+              दो: "two",
+              एक: "one",
+              चार: "four",
+              पाँच: "five",
+              पांच: "five",
+              सौ: "hundred",
+              हज़ार: "thousand",
+            } as Record<string, string>
+          )[w] +
+          " ",
+      )
+      .replace(
+        /\b(ek|do|teen|chaar|paanch) (sau|hazaar)\b/g,
+        (_, n: string, k: string) =>
+          String(
+            (["ek", "do", "teen", "chaar", "paanch"].indexOf(n) + 1) *
+              (k === "sau" ? 100 : 1000),
+          ),
+      )
+      .replace(/\s+/g, " "),
+  )
+    .replace(/दोसा|डोसा|दोसे|डोसे/g, "dosa")
+    .replace(/जैन/g, "jain")
+    .replace(/शाकाहारी/g, "vegetarian")
+    .replace(/ऑर्डर/g, "order")
+    .replace(/(?:दूध|डेयरी)/g, "dairy")
+    .replace(/(?:बजट|कीमत)/g, "budget")
+    .replace(/(?:रुपये|रुपए)/g, "rupees")
+    .replace(/(?:मिनट)/g, "minutes")
+    .replace(/(?:अंडे|अंडा)/g, "egg")
+    .replace(/(?:मूंगफली|मूँगफली)/g, "peanut")
+    .replace(/के बिना/g, "ke bina")
     .replace(/[०-९]/g, (c) => String(c.charCodeAt(0) - 2406))
     .replace(
       /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?= (?:portions?|servings?|plates?|orders?)\b)/g,
@@ -120,8 +230,7 @@ export function normalizeRequest(text: string) {
       /\b(?:low spice|not too hot|not too spicy|no spice|kam mirch)\b/g,
       "mild",
     )
-    .replace(/\b(?:half an hour|half hour)\b/g, "30 minutes")
-    .replace(/\b(?:an hour|one hour)\b/g, "60 minutes")
+
     .replace(
       /\b(?:can't eat|cannot eat|intolerant to|allergy to|allergy:|stay away from)\s*/g,
       "avoid ",

@@ -1,3 +1,4 @@
+import { dictate, type CaptureSession } from "./dictation";
 import { QRCodeSVG } from "qrcode.react";
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -354,7 +355,8 @@ function App() {
     [live, setLive] = useState(""),
     [useAI, enableAI] = useState(true),
     [voice, talk] = useState(false),
-    [mic, listen] = useState(false),
+    [mic, listen] = useState(""),
+    [mode, setMode] = useState<"device" | "browser">("device"),
     [language, lang] = useState("en-IN"),
     [weather, forecast] = useState<any>({}),
     [err, error] = useState(""),
@@ -367,7 +369,15 @@ function App() {
     [fav, star] = useState<string[]>([]),
     [trace, steps] = useState<any[]>([]);
   const bottom = useRef<HTMLDivElement>(null),
-    rec = useRef<any>(null);
+    rec = useRef<CaptureSession | null>(null);
+  useEffect(() => {
+    if (page !== "Genie") {
+      rec.current?.abort();
+      rec.current = null;
+      listen("");
+    }
+    return () => rec.current?.abort();
+  }, [page]);
   const load = () =>
     api("me")
       .then((x) => {
@@ -457,37 +467,35 @@ function App() {
     speechSynthesis.speak(s);
   };
   function record() {
-    if (mic) {
-      rec.current?.stop();
+    if (rec.current) {
+      if (mic.startsWith("Listening")) rec.current.stop();
+      else {
+        rec.current.abort();
+        rec.current = null;
+        listen("");
+      }
       return;
     }
-    const R =
-      (window as any).SpeechRecognition ||
-      (window as any).webkitSpeechRecognition;
-    if (!R) {
-      error(
-        "Voice recognition is unavailable here. Use Chrome or type your order.",
-      );
-      return;
-    }
+    error("");
     window.speechSynthesis?.cancel();
-    const r = (rec.current = new R());
-    r.lang = language;
-    r.onresult = (e: any) => type(e.results[0][0].transcript);
-    r.onerror = () =>
-      error(
-        "Could not hear you. Check your microphone permission and try again.",
-      );
-    r.onend = () => listen(false);
-    try {
-      r.start();
-      listen(true);
-    } catch {
-      listen(false);
-      error("Microphone unavailable. Try typing instead.");
-    }
+    rec.current = dictate({
+      language,
+      mode,
+      stage: listen,
+      done: (draft, problem) => {
+        rec.current = null;
+        listen("");
+        if (problem) {
+          error(problem);
+          return;
+        }
+        type((previous) => [previous.trim(), draft].filter(Boolean).join(" "));
+      },
+    });
   }
   async function send(text: string) {
+    if (rec.current) return;
+
     if (busy || !text.trim()) return;
     go("Genie");
     open(false);
@@ -850,6 +858,12 @@ function App() {
               </button>
             )}
             <div className="composer">
+              {mic && (
+                <small role="status">
+                  {mic}{" "}
+                  {!mic.startsWith("Listening") && "Tap the mic to cancel."}
+                </small>
+              )}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -858,6 +872,7 @@ function App() {
               >
                 <input
                   aria-label="Message Genie"
+                  readOnly={!!mic}
                   value={input}
                   onChange={(e) => type(e.target.value)}
                   placeholder={
@@ -866,6 +881,8 @@ function App() {
                 />
                 <button
                   type="button"
+                  disabled={busy}
+                  aria-pressed={!!mic}
                   title="Dictate, then review before sending"
                   className={mic ? "active" : ""}
                   onClick={record}
@@ -875,7 +892,7 @@ function App() {
                 <button
                   aria-label="Send"
                   className="send"
-                  disabled={busy || !input.trim()}
+                  disabled={busy || !!mic || !input.trim()}
                 >
                   <ArrowUp />
                 </button>
@@ -895,12 +912,25 @@ function App() {
                   {voice ? "on" : "off"}
                 </button>
                 <select
+                  disabled={!!mic}
                   aria-label="Voice language"
                   value={language}
                   onChange={(e) => lang(e.target.value)}
                 >
                   <option value="en-IN">English (IN)</option>
                   <option value="hi-IN">हिन्दी</option>
+                </select>
+                <select
+                  aria-label="Recognition mode"
+                  value={mode}
+                  disabled={!!mic}
+                  onChange={(e) =>
+                    setMode(e.target.value === "device" ? "device" : "browser")
+                  }
+                  title="On device downloads about 66 MB once. Browser may send audio to its speech service."
+                >
+                  <option value="device">On device</option>
+                  <option value="browser">Browser</option>
                 </select>
                 <div className="grow" />
                 <button

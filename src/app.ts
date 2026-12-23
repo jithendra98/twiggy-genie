@@ -32,7 +32,10 @@ if (process.env.VERCEL) app.set("trust proxy", 1);
 app.use(
   helmet({
     contentSecurityPolicy: {
-      directives: { "upgrade-insecure-requests": null },
+      directives: {
+        "upgrade-insecure-requests": null,
+        "script-src": ["'self'", "'wasm-unsafe-eval'"],
+      },
     },
     strictTransportSecurity: process.env.PUBLIC_URL?.startsWith("https")
       ? undefined

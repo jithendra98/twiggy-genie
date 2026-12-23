@@ -844,3 +844,6 @@ code {
     font-size: 12px;
   }
 }
+.composer .row { flex-wrap:wrap; }
+.composer .row select {font-size:12px; padding:4px 2px;}
+.composer > [role="status"] { display:block; margin-bottom:6px; color:var(--muted); }

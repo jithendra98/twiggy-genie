@@ -16,12 +16,18 @@ try {
   await p.addInitScript(() => {
     // Drive only the browser speech interface. The page, parser, database and tools are real.
     window.SpeechRecognition = class {
+      abort() {}
       start() {
         window.dictationLang = this.lang;
         this.onresult({
-          results: [[{ transcript: "Mujhe ek veg dosa chahiye 500 ke andar" }]],
+          results: [
+            Object.assign(
+              [{ transcript: "Mujhe ek veg dosa chahiye 500 ke andar" }],
+              { isFinal: true },
+            ),
+          ],
         });
-        setTimeout(() => this.onend(), 25);
+        setTimeout(() => this.onend?.(), 25);
       }
     };
     window.spoken = [];
@@ -45,9 +51,14 @@ try {
   await p.getByText(/Check the coordinates/).waitFor();
   assert.equal(await p.getByLabel("Latitude").inputValue(), "12.9716");
   await button("Genie").click();
+  await p.getByLabel("Recognition mode").selectOption("browser");
   await p.getByLabel("Voice language").selectOption("hi-IN");
   await button("Voice off").click();
   await p.getByTitle("Dictate, then review before sending").click();
+  await p.waitForFunction(
+    () =>
+      document.querySelector('[aria-label="Message Genie"]').value.length > 0,
+  );
   assert.match(await p.getByLabel("Message Genie").inputValue(), /Mujhe/);
   assert.equal(await p.evaluate(() => window.dictationLang), "hi-IN");
   assert.equal(await button("Confirm order").count(), 0);
