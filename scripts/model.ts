@@ -3,6 +3,11 @@ import { createHash } from "node:crypto";
 import { encoder, baseName } from "../src/semantic.ts";
 const root = "server-build/";
 fs.mkdirSync(root, { recursive: true });
+// ONNX dynamically resolves its Emscripten loader. Preserve both assets in the function bundle.
+for (const ext of ["mjs", "wasm"]) {
+  const file = "ort-wasm-simd-threaded." + ext;
+  fs.copyFileSync("node_modules/onnxruntime-web/dist/" + file, root + file);
+}
 async function download(file: string, digest: string) {
   const url =
     "https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/751bff37182d3f1213fa05d7196b954e230abad9/" +

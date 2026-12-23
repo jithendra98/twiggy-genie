@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import * as ort from "onnxruntime-web";
 const root = "server-build/";
 ort.env.wasm.numThreads = 1;
@@ -9,6 +10,10 @@ export async function encoder() {
       .split(/\r?\n/)
       .map((x, i) => [x, i]),
   );
+  ort.env.wasm.wasmPaths = {
+    mjs: pathToFileURL(root + "ort-wasm-simd-threaded.mjs").href,
+    wasm: pathToFileURL(root + "ort-wasm-simd-threaded.wasm").href,
+  };
   const session = await ort.InferenceSession.create(
     readFileSync(root + "model_quantized.onnx"),
   );

@@ -645,9 +645,17 @@ export async function chat(
             output: 0,
           },
         });
-      } catch {
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : "";
+        const stage =
+          detail.match(
+            /(?:model_quantized\.onnx|vocab\.txt|index\.json|ort-wasm-simd-threaded\.(?:mjs|wasm))/,
+          )?.[0] || (/wasm|backend/i.test(detail) ? "runtime" : "encoder");
         send({
-          notice: "Semantic ranking unavailable. Using catalogue search.",
+          notice:
+            "Semantic ranking unavailable (" +
+            stage +
+            "). Using catalogue search.",
         });
       }
     }
