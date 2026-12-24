@@ -23,6 +23,14 @@ const b = await chromium.launch({
 });
 try {
   const p = await b.newPage();
+  // Delay only the processor download to expose any missing opening audio.
+  // Chrome starts the synthetic stream as soon as the device is opened.
+  const delay = Number(process.env.WORKLET_DELAY_MS || 0);
+  if (delay > 0)
+    await p.route("**/voice-v1/capture.mjs", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      await route.continue();
+    });
   const chat = [];
   p.on("request", (r) => {
     if (r.url().endsWith("/api/chat")) chat.push(r.method());

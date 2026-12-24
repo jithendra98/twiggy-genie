@@ -111,6 +111,13 @@ export function dictate({
     };
     await ctx.resume();
     if (!live) return;
+    // Prepare capture before opening the device so network latency cannot
+    // discard the first syllables while the worklet is downloading.
+    stage("Preparing microphone…");
+    await ctx.audioWorklet.addModule("/voice-v1/capture.mjs");
+    if (!live) return;
+    node = new AudioWorkletNode(ctx, "capture");
+    stage("Allow microphone access…");
     stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         channelCount: 1,
@@ -122,9 +129,6 @@ export function dictate({
       stream.getTracks().forEach((t) => t.stop());
       return;
     }
-    await ctx.audioWorklet.addModule("/voice-v1/capture.mjs");
-    if (!live) return;
-    node = new AudioWorkletNode(ctx, "capture");
     const chunks: Float32Array[] = [];
     let speech = 0,
       silence = 0,

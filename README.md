@@ -16,6 +16,12 @@ Genie separates quantities, rupee limits and delivery deadlines from dish names 
 
 When no exact match is available, Genie ranks compatible candidates by the strongest shared menu terms, cuisine associations from the catalogue, MiniLM similarity, cost, ETA and rating. It displays totals and estimated times. A substitute requires an explicit choice. “Kuch aur dikhao” requests different options while keeping the strongest shared terms. When those are exhausted, Genie keeps the previous options available. Nutrition values and certifications are absent from the dataset, so requests such as a calorie cap need clarification.
 
+### Restrictions and quantities
+
+The agent uses the catalogue's seven allergen tags. [Ingredient parsing](src/restrictions.ts) maps aliases such as milk and lactose to dairy and looks for exclusion cues around ingredients and lists. “Dairy makes me sick” and “I'm lactose intolerant” exclude dairy for that chat. A conflict with a requested dish leaves the cart unchanged. A yes to the offer of alternatives opens a search. Choosing a substitute still requires a new preview before checkout. Saved profile restrictions persist across chats. The catalogue cannot verify cross-contact or every possible ingredient, and unfamiliar wording can be missed.
+
+[Amount parsing](src/understanding.ts) separates delivery time, star ratings and rupee ceilings before interpreting serving counts. For “Get me two dosas, I can spend 300 in total”, both portions together must fit ₹300. When counts conflict, Genie asks for clarification. The explicit limit also applies when choosing alternatives and editing quantities.
+
 The model build downloads the [pinned MiniLM weights and vocabulary](https://huggingface.co/Xenova/all-MiniLM-L6-v2/tree/751bff37182d3f1213fa05d7196b954e230abad9), verifies both hashes and indexes the current menu. Rerun `npm run model` whenever you switch datasets. No external inference key or paid model is required.
 
 ## Run locally
@@ -88,7 +94,7 @@ Select IDs returned by search for the current profile. Search also supports city
 
 ## Speech recognition
 
-**On device** is the default. The browser captures up to 20 seconds of mono audio at 16 kHz. A Web Worker runs [multilingual Whisper Tiny](https://huggingface.co/Xenova/whisper-tiny/tree/5332fcc35e32a33b86612b9a57a89be7906102b1) using Transformers.js and WebAssembly. The first transcription loads about 66 MB of same-origin files. Subsequent requests reuse the model during the page session. The recognizer receives no server API key. Audio stays in the browser. Only the reviewed message is sent to Twiggy. The build verifies each file by SHA-256. [License notices](public/voice-notices.txt).
+**On device** is the default. The browser captures up to 20 seconds of mono audio at 16 kHz. A Web Worker runs [multilingual Whisper Tiny](https://huggingface.co/Xenova/whisper-tiny/tree/5332fcc35e32a33b86612b9a57a89be7906102b1) using Transformers.js and WebAssembly. The first transcription loads about 66 MB of same-origin files. Subsequent requests reuse the model during the page session. The recognizer receives no server API key. The browser loads the capture processor before opening the microphone to preserve the beginning of speech. Audio stays in the browser. Only the reviewed message is sent to Twiggy. The build verifies each file by SHA-256. [License notices](public/voice-notices.txt).
 
 **Browser** uses Web Speech recognition when available. Depending on the browser, this mode may use a remote speech service. Use it on devices with limited memory. Spoken replies use the system speech synthesizer. Microphone permission, device performance, accents and background noise affect results.
 
@@ -112,7 +118,9 @@ node scripts/dialogue.mjs
 node scripts/suggestions.mjs
 ```
 
-The dialogue checks cover nine additional multi-turn scenarios and assert that no orders were persisted. The suggestion checks use controlled browser time and mocked weather, separate from the live forecast test.
+Set `WORKLET_DELAY_MS=1500` for `npm run test:dictation` to exercise slow microphone startup without changing the expected transcript.
+
+The dialogue checks cover 13 additional multi-turn scenarios and assert that no orders were persisted. The suggestion checks use controlled browser time and mocked weather, separate from the live forecast test.
 
 Unit and integration tests use isolated in-memory storage. Run the SDK and browser tests against a running server with matching data. Set BASE_URL to change the target. Browser checks require Chrome. The CI workflow uses a synthetic catalogue across six cities. To check the full delivery stream locally, start the service with `SIM_SECONDS=40` and run `CHECK_LIFECYCLE=1 npm run test:bonus` against 127.0.0.1.
 
@@ -154,7 +162,7 @@ This parser covers the sample vocabulary and common quantity patterns. It cannot
 
 ### Hosted results
 
-The benchmark and SDK audit ran against production revision `585da10` on 21 December 2026. Latencies cover the full initial streamed chat response from the test client.
+The benchmark and SDK audit ran against production revision `0bfeafd` on 21 December 2026. Latencies cover the full initial streamed chat response from the test client.
 
 | Metric | Result |
 |---|---:|
@@ -166,12 +174,12 @@ The benchmark and SDK audit ran against production revision `585da10` on 21 Dece
 | Follow-up alternative flows | 11/11 |
 | Detected constraint violations | 0 |
 | Mean tools per initial turn | 2.2 |
-| Mean chat latency | 625.625 ms |
-| P50 / P95 | 416 / 2,251 ms |
+| Mean chat latency | 662.075 ms |
+| P50 / P95 | 508 / 2,146 ms |
 | MiniLM inference events | 27 |
 | Model API cost | $0 |
-| Local automated tests | 46/46 |
-| Extra multi-turn scenarios | 9/9 |
+| Local automated tests | 53/53 |
+| Extra multi-turn scenarios | 13/13 |
 | Live SDK check groups | 33/33 |
 | Live browser checks | Desktop, mobile and shared order passed |
 | Bonus checks | Hinglish, live weather, seven controlled time and weather cases, shared orders, Whisper decoding of synthetic audio and native Chrome speech playback passed |
