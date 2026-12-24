@@ -1,3 +1,5 @@
+import { normalize, tags } from "./restrictions.ts";
+export { normalize, tags };
 import fs from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { Pool } from "pg";
@@ -83,36 +85,6 @@ ensure(
 );
 import { centers } from "./centers.ts";
 export { centers };
-export const tags = [
-  "peanut",
-  "tree_nut",
-  "egg",
-  "shellfish",
-  "soy",
-  "dairy",
-  "gluten",
-];
-export function normalize(s: string) {
-  const a = s.toLowerCase().trim().replace(/[ -]/g, "_");
-  return (
-    (
-      {
-        peanuts: "peanut",
-        groundnut: "peanut",
-        moongphali: "peanut",
-        milk: "dairy",
-        almond: "tree_nut",
-        cashew: "tree_nut",
-        tree_nuts: "tree_nut",
-        soya: "soy",
-        eggs: "egg",
-        prawn: "shellfish",
-        shrimp: "shellfish",
-        wheat: "gluten",
-      } as Record<string, string>
-    )[a] || a
-  );
-}
 export const allergies = z
   .array(str)
   .max(30)

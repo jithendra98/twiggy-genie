@@ -167,6 +167,63 @@ await scenario(
     await say("nahi");
   },
 );
+await scenario(
+  "A pronoun before the count keeps the full quantity",
+  {},
+  async (say) => {
+    const a = await say("Get me two dosas under 800");
+    assert.equal(a.preview.items[0].quantity, 2);
+    assert(a.preview.total <= 800);
+    await say("no");
+  },
+);
+await scenario(
+  "Spending language caps the entire basket",
+  {},
+  async (say, cart) => {
+    for (const phrase of [
+      "I can spend 300 in total",
+      "All I have is 300",
+      "I can only afford three hundred",
+    ]) {
+      const a = await say("Order two masala dosas. " + phrase);
+      assert((await cart()).total <= 300);
+      if (a.preview) {
+        assert.equal(a.preview.items[0].quantity, 2);
+        assert(a.preview.total <= 300);
+      } else {
+        assert(a.clarification && a.options?.length);
+        assert(
+          a.options.every(
+            (d) =>
+              d.quantity === 2 &&
+              d.subtotal === d.price * 2 &&
+              d.subtotal <= 300,
+          ),
+        );
+      }
+      await say("clear cart");
+    }
+  },
+);
+for (const phrase of ["dairy makes me sick", "I am lactose intolerant"]) {
+  await scenario(
+    "Indirect dairy exclusion: " + phrase,
+    {},
+    async (say, cart) => {
+      const a = await say("Order paneer butter masala, but " + phrase);
+      assert(a.refusal && !a.preview);
+      assert.equal((await cart()).total, 0);
+      const b = await say("yes");
+      assert(!b.preview && b.options?.length);
+      assert(b.options.every((d) => !d.allergens.includes("dairy")));
+      assert.equal((await cart()).total, 0);
+      const c = await say("choose 1");
+      assert(c.preview?.items.every((d) => !d.allergens.includes("dairy")));
+      await say("no");
+    },
+  );
+}
 console.log(
   tests.length,
   "conversation scenarios passed with no persisted orders",

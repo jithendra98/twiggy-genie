@@ -428,3 +428,107 @@ test("alternatives preserve the strongest menu overlap and respect the previous 
     0,
   );
 });
+test("indirect ingredient exclusions cannot enter the cart", async () => {
+  for (const clause of [
+    "Dairy makes me sick",
+    "I am lactose intolerant",
+    "Milk gives me hives",
+    "I can't tolerate milk",
+    "Mujhe doodh se allergy hai",
+  ]) {
+    const { say, token } = await session();
+    const result = await say("Order paneer butter masala, but " + clause);
+    assert(!result.preview && !result.order, clause);
+    assert(
+      !result.options?.some((d: any) => d.allergens.includes("dairy")),
+      clause,
+    );
+    assert.equal((await user(db, await authenticate(token))).cart.length, 0);
+  }
+});
+test("a spending ceiling is applied to all servings together", async () => {
+  const { say } = await session({ ...profile, budget: 1200 });
+  const a = await say("Order two masala dosas. I can spend 300 in total.");
+  if (a.preview) {
+    assert.equal(a.preview.items[0].quantity, 2);
+    assert(a.preview.total <= 300);
+  } else {
+    assert(a.clarification);
+    assert((a.options ?? []).every((d: any) => d.price * 2 <= 300));
+  }
+});
+test("beneficiary pronouns cannot swallow the count", async () => {
+  const { say } = await session({ ...profile, budget: 1000 });
+  const a = await say("Get me two dosas under 800");
+  assert.equal(a.preview.items[0].quantity, 2);
+  assert(a.preview.total <= 800);
+});
+test("allergy refusal consent opens compatible choices without authorizing a purchase", async () => {
+  const { say, token } = await session({ ...profile, budget: 1400 });
+  const blocked = await say(
+    "Get me two paneer dishes under 1200, lactose makes me ill",
+  );
+  assert(blocked.refusal);
+  const list = await say("yes");
+  assert(list.options?.length && !list.order && !list.preview, list.text);
+  assert(
+    list.options.every(
+      (x: any) =>
+        x.quantity === 2 &&
+        x.subtotal <= 1200 &&
+        !x.allergens.includes("dairy"),
+    ),
+  );
+  assert.equal((await user(db, await authenticate(token))).cart.length, 0);
+  const chosen = await say("first");
+  assert.equal(chosen.preview.items[0].quantity, 2);
+  assert(!chosen.order);
+});
+test("temporary restrictions invalidate prior approval and survive cart cleanup", async () => {
+  const { say } = await session();
+  assert((await say("Order paneer")).preview);
+  assert((await say("Milk doesn't agree with me")).refusal);
+  assert(!(await say("yes")).order);
+  assert(!(await say("review")).preview);
+  await say("clear cart");
+  assert((await say("Order paneer")).refusal);
+});
+test("parse typed dimensions separately across word order, scripts and amounts", async () => {
+  const { limits, normalizeRequest } = await import("../src/understanding.ts");
+  for (const [s, n, b, t] of [
+    ["bring us three dosas in 40 minutes all I have is 850", 3, 850, 40],
+    ["show me four meals within 45 minutes I can only spend Rs900", 4, 900, 45],
+    ["order 2 dosas for 390", 2, 390, undefined],
+    ["order 3 dosas under ₹1,000 below 950 within half an hour", 3, 950, 30],
+    [
+      "get us 2 meals rated 4.5 or above I can spend three hundred rupees",
+      2,
+      300,
+      undefined,
+    ],
+    ["mujhe do masala dosa chahiye 400 ke andar", 2, 400, undefined],
+    ["order 2 for 300 in total", 2, 300, undefined],
+  ] as const) {
+    const m = limits(normalizeRequest(s));
+    assert.equal(Number(m.count), n, s);
+    assert.equal(m.budget, b, s);
+    assert.equal(m.eta, t, s);
+    assert(!m.ambiguousCount, s);
+  }
+  assert(limits("get me 2 dosas and 3 idlis").ambiguousCount);
+});
+test("indirect cues, coordinated lists and unsupported allergens", async () => {
+  const { restrictions } = await import("../src/restrictions.ts");
+  for (const [text, tags] of [
+    ["peanuts give me a rash", ["peanut"]],
+    ["lactose-intolerant", ["dairy"]],
+    ["wheat upsets my stomach", ["gluten"]],
+    ["sensitive to eggs and soy", ["egg", "soy"]],
+    ["nuts make me sick", ["peanut", "tree_nut"]],
+    ["shrimp triggers a reaction", ["shellfish"]],
+    ["no dairy or tree nuts", ["dairy", "tree_nut"]],
+  ] as const)
+    assert.deepEqual(restrictions(text).excluded, new Set(tags), text);
+  assert(restrictions("allergic to soy and saffron").unknown);
+  assert(restrictions("kiwi makes me sick").unknown);
+});

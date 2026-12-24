@@ -57,22 +57,58 @@ export function parseFood(q: string) {
   );
   return { named, terms };
 }
-// Keep time units out of the money parser. Multiple stated ceilings intersect.
+// Consume dimensions once. Only unclaimed numbers can change a line quantity.
+const spendingVerb =
+  /\b(?:spend(?:ing)?|pay(?:ing)?|afford|shell out|go (?:over|above|beyond)|exceed|more than|up to|under|within|below|less than|at most|at or below|se kam|no higher than)(?: only| just| up to| at most| a maximum of| a total of)?$/;
+const moneyLabel =
+  /\b(?:budget|ceiling|cap|limit|total|maximum|max|all (?:i|we) have|(?:i|we) (?:only |just )?have|(?:i|we)'ve (?:only )?got|mere paas)(?: (?:of|is|at|to|should be|ho|hai|only|just|left))?$/;
+const moneySuffix =
+  /^(?:rupees?|bucks|rs|inr|rupaye|rupay|(?:ke )?andar|se kam|tak|(?:in )?total|altogether|overall|all in|max(?:imum)?|or less|to spend|is (?:my|the|our) (?:limit|budget|cap)|ka budget|in my wallet)\b/;
+function isPrice(left: string, right: string, value: number) {
+  if (/(?:₹|\brs\.?|\binr)$/.test(left) || spendingVerb.test(left)) return true;
+  // A count can also be followed by "total", as in "make it three in total".
+  if (/^(?:people|guests|friends|portions?|servings?|plates?)\b/.test(right))
+    return false;
+  if (
+    value <= 100 &&
+    /\b(?:make (?:it|that)|change (?:it )?to)$/.test(left) &&
+    /^(?:in )?total\b/.test(right)
+  )
+    return false;
+  if (moneySuffix.test(right)) return true;
+  if (value <= 100 && canonical(words(right)[0] ?? "")) return false;
+  // The cart permits at most 100 servings. "For 2" is a count, "for 300" a price.
+  return moneyLabel.test(left) || (value > 100 && /\bfor$/.test(left));
+}
 export function limits(q: string) {
-  const deadlines: number[] = [];
-  const money = q.replace(
-    /(?:within|under|less than|below|in|up to|max)?\s*(\d+(?:\.\d+)?)\s*(mins?|minutes?|hrs?|hours?)\b/g,
-    (_, n, u) => {
-      deadlines.push(Math.floor(Number(n) * (u.startsWith("h") ? 60 : 1)));
+  const deadlines: number[] = [],
+    prices: number[] = [];
+  const remaining = q
+    .replace(
+      /\b(?:within|under|less than|below|in|up to|max)?\s*(\d+(?:\.\d+)?)\s*(mins?|minutes?|hrs?|hours?)\b/g,
+      (_, n, u) => {
+        deadlines.push(Math.floor(Number(n) * (u.startsWith("h") ? 60 : 1)));
+        return " ";
+      },
+    )
+    .replace(
+      /\b(?:rated|rating(?: of)?|at least)\s+\d(?:\.\d+)?\b|\b\d(?:\.\d+)?\+?\s*stars?\b/g,
+      " ",
+    )
+    .replace(/\b\d+(?:\.\d+)?\b/g, (raw, index, input) => {
+      const left = input.slice(0, index).trim().replace(/[:=]$/, "").trim();
+      const right = input.slice(index + raw.length).trim();
+      if (!isPrice(left, right, Number(raw))) return raw;
+      prices.push(Number(raw));
       return " ";
-    },
-  );
-  const prices = [
-    ...money.matchAll(
-      /(?:under|within|below|budget(?: of| is)?|up to|max(?:imum)?|less than|at most|no more than|cap(?: of)?|limit(?: of)?|se kam)\s*(?:rs\s*|inr\s*|₹\s*)?(\d+(?:\.\d+)?)|(?:₹|rs\s*|inr\s*)\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:rupees?\b|bucks\b|(?:ke )?andar\b|se kam\b|tak\b)/g,
-    ),
-  ].map((m) => Number(m[1] || m[2] || m[3]));
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+  const { count, ambiguousCount } = requestedCount(remaining);
   return {
+    remaining,
+    count,
+    ambiguousCount,
     budget: prices.length ? Math.min(...prices) : undefined,
     eta: deadlines.length ? Math.min(...deadlines) : undefined,
   };
@@ -150,6 +186,9 @@ export function normalizeRequest(text: string) {
   return spokenNumbers(
     text
       .normalize("NFKC")
+      .replace(/[’‘]/g, "'")
+      .replace(/(\d),(?=\d{3}\b)/g, "$1")
+      .replace(/\b(Rs\.?|INR|under|below|within|max)(?=\d)/gi, "$1 ")
       .toLowerCase()
       .replace(/\b(?:half an hour|half hour)\b/g, "30 minutes")
       .replace(/\b(?:an hour|one hour)\b/g, "60 minutes")
@@ -301,14 +340,41 @@ export function quantityEdit(q: string, previous: number) {
   if (absolute && Number.isFinite(count(absolute[1])))
     return count(absolute[1]);
 }
-export function requestedCount(q: string) {
-  const clean = q.replace(
-    /(?:under|within|below|budget(?: of| is)?|up to|max(?:imum)?|less than|at most|no more than|cap|limit|₹|rs|inr)\s*\d+|\d+\s*(?:min\w*|hours?|hrs?|rupees?|bucks|ke andar|se kam|tak)\b/g,
-    " ",
-  );
-  return clean.match(
-    /(?:^|order |get |for |add |bring |buy |mujhe |want |please |show me |find |suggest |recommend )(\d+|two|three|one|ek|teen)\b/,
-  )?.[1];
+function requestedCount(clean: string) {
+  const counts: string[] = [];
+  for (const match of clean.matchAll(
+    /(?:^|\s)(-?\d+(?:\.\d+)?|one|ek|teen|do)(?=\b|x\b)/g,
+  )) {
+    const number = match[1];
+    const start = match.index! + match[0].length - number.length;
+    const left = clean.slice(0, start).trim(),
+      right = clean.slice(start + number.length).trim();
+    const first = words(right)[0] ?? "";
+    const item =
+      !!canonical(first) ||
+      /^(?:x|plates?|servings?|portions?|pieces?|orders?|bowls?|meals?|dishes|people|persons?|of)\b/.test(
+        right,
+      );
+    const lead =
+      /(?:^|\b)(?:order|add|get|bring|buy|fetch|find|show|need|want|suggest|recommend|send|give|book|take|pack|mujhe|please|for)(?: (?:me|us|myself|just|only|some|please)){0,3}$/.test(
+        left,
+      );
+    if (number === "do" && (!item || /\b(?:kar|bana|rakh)$/.test(left)))
+      continue;
+    if (
+      number === "one" &&
+      /\b(?:first|second|third|cheapest|fastest|other|another)$/.test(left)
+    )
+      continue;
+    if (lead || item || (!left && right))
+      counts.push(number === "do" ? "2" : number);
+  }
+  return {
+    count: counts[0],
+    ambiguousCount:
+      counts.length > 1 ||
+      counts.some((n) => n.includes(".") || n.startsWith("-")),
+  };
 }
 
 // Character n-gram TF-IDF over catalogue vocabulary. Suggestions always need a new turn.

@@ -1,7 +1,7 @@
+import { restrictions } from "./restrictions.ts";
 import {
   parseFood,
   normalizeRequest,
-  requestedCount,
   quantityEdit,
   suggestTerm,
   limits,
@@ -240,6 +240,18 @@ export async function chat(
   const clarify = (en: string, hindi: string) =>
     finish(hi ? hindi : en, { clarification: true });
   try {
+    // Consent following a refusal may start a new search, never checkout.
+    const discover =
+      s.offer &&
+      !s.pending &&
+      (yes.test(q) ||
+        /^(?:show (?:me )?)?(?:alternatives?|other options|something else|kuch aur(?: dikhao)?)$/.test(
+          q,
+        ))
+        ? s.offer
+        : undefined;
+    delete s.offer;
+    if (discover) q = "show me " + discover.quantity + " meals";
     if (s.correction && yes.test(q) && !s.pending)
       q = "find " + (s.quantity || 1) + " " + s.correction;
     delete s.correction;
@@ -348,9 +360,27 @@ export async function chat(
         refusal: true,
       });
     const current = await call("view_cart");
+    const restriction = restrictions(q);
+    const allergens = new Set<string>([
+      ...p.allergens,
+      ...(s.allergens ?? []),
+      ...restriction.excluded,
+    ]);
+    s.allergens = [...allergens];
+    const conflicts = [...restriction.positive].filter((tag) =>
+      allergens.has(tag),
+    );
+    if (restriction.unknown) {
+      delete s.options;
+      return await finish(
+        "I can’t verify that ingredient restriction against the menu. No changes made.",
+        { refusal: true },
+      );
+    }
     if (/^(clear cart|empty cart|clear my cart)$/.test(q)) {
       await call("add_to_cart", { action: "clear" });
       for (const k of Object.keys(s)) delete s[k];
+      s.allergens = [...allergens];
       return await finish("Cart cleared.");
     }
     if (
@@ -389,13 +419,17 @@ export async function chat(
         "Menu mein yeh jaankari nahi hai. Kaunsa diet ya ingredient filter chahiye?",
       );
     }
+    const measurements = limits(q);
     const last = current.items.at(-1);
     const more =
       /^(?:(?:show|give|suggest)(?: me)? )?(?:more(?: options| choices| dishes)?|other options|anything else|something else|next(?: page| options)?|kuch aur(?: dikhao)?|aur (?:dikhao|options))$/.test(
         q,
       );
-    const intended = quantityEdit(q, last?.quantity ?? s.quantity ?? 1);
-    const setCount = q.match(
+    const intended = quantityEdit(
+      measurements.remaining,
+      last?.quantity ?? s.quantity ?? 1,
+    );
+    const setCount = measurements.remaining.match(
       /\b(?:make (?:it|that)|change (?:it )?to|isko|इसे) (\d+|two|three|one|do|teen|दो)\b(?!\.\d|\s*(?:min|hours?|hrs?|rupees?|rs\b|bucks|stars?))/,
     );
     const revised = intended ?? (setCount ? num(setCount[1]) : undefined);
@@ -404,6 +438,8 @@ export async function chat(
       s.options?.length &&
       s.search &&
       (more ||
+        measurements.budget !== undefined ||
+        measurements.eta !== undefined ||
         revised !== undefined ||
         /^(?:(?:please |now |only |also |but |and |show me |make (?:it|those|them) |keep (?:it|them) )*)(?:under|below|within|at most|cheaper|quicker|faster|more spicy|less spicy|milder|mild|spicier|no |without |avoid |gluten free|dairy free|rated |at least |jain|vegetarian|veg only)/.test(
           q,
@@ -421,7 +457,7 @@ export async function chat(
         (!!current.items.length &&
           /\b(less spicy|kam spicy|kam teekha)\b/.test(q)));
     const remove = /\b(remove|hata do|delete item)\b/.test(q);
-    const { budget, eta } = limits(q);
+    const { budget, eta, count, ambiguousCount } = measurements;
     if (/\b(?:order|add|make it|bring|get)\s+(?:-\d+|\d+\.\d+)\b/.test(q))
       return await clarify(
         "How many whole servings should I use?",
@@ -438,6 +474,11 @@ export async function chat(
     if (stars) s.minRating = Number(stars[1] || stars[2]);
     if (budget !== undefined) s.budget = budget;
     if (eta !== undefined) s.eta = eta;
+    if (ambiguousCount)
+      return clarify(
+        "How many servings of one dish should I use?",
+        "Ek dish ki kitni servings chahiye?",
+      );
     const subject = q.split(/\b(?:for|with|instead of)\b/)[0];
     const requestedTarget = parseFood(subject).terms;
     const targets = current.items.filter(
@@ -483,62 +524,6 @@ export async function chat(
         { refusal: true },
       );
     }
-    if (
-      /\b(?:allergic to|allergy to|intolerant to)\b/.test(text.toLowerCase()) &&
-      !/\b(?:allergic to|allergy to|intolerant to)\s+(?:any )?(?:nuts?|tree nuts?|peanuts?|groundnuts?|moongphali|cashews?|almonds?|eggs?|anda|prawns?|shrimps?|crab|shellfish|soya?|dairy|milk|gluten|wheat)\b/i.test(
-        text,
-      )
-    )
-      return await finish(
-        "I can’t verify that allergy against the menu. No changes made.",
-        { refusal: true },
-      );
-    const allergens = new Set<string>([...p.allergens, ...(s.allergens || [])]);
-    const conflicts: string[] = [];
-    for (const [tag, re] of Object.entries({
-      peanut: "peanuts?|groundnuts?|moongphali",
-      tree_nut: "tree nuts?|cashews?|almonds?",
-      egg: "eggs?|anda",
-      shellfish: "prawns?|shrimps?|crabs?|shellfish",
-      soy: "soya?",
-      dairy: "dairy|milk",
-      gluten: "gluten|wheat",
-    })) {
-      const negative = new RegExp(
-        "(?:without|no|avoid|bina|allergic to|allergy to|exclude|free of) (?:any )?(?:" +
-          re +
-          ")\\b|(?:" +
-          re +
-          ")(?:[- ]free| allergy| se allergy| ke bina)",
-      ).test(q);
-      if (
-        negative ||
-        new RegExp(
-          "(?:allergic to|allergy to|without|avoid|no|bina|exclude|free of) (?:(?:peanuts?|groundnuts?|dairy|milk|soya?|gluten|eggs?|tree nuts?|shellfish|cashews?|almonds?) (?:(?:and|or) )?)+(?:" +
-            re +
-            ")\\b",
-        ).test(q)
-      )
-        allergens.add(tag);
-      else if (allergens.has(tag) && new RegExp("\\b(?:" + re + ")\\b").test(q))
-        conflicts.push(tag);
-    }
-    if (
-      /\b((?:no|without|avoid|allergic to|exclude|free of) nuts?|nuts? allergy|nuts?[- ]free)\b/.test(
-        q,
-      )
-    ) {
-      allergens.add("tree_nut");
-      allergens.add("peanut");
-    }
-    s.allergens = [...allergens];
-    if (conflicts.length)
-      return await finish(
-        "I can’t add that because of your " +
-          conflicts.join(", ") +
-          " allergy. I can look for a compatible alternative.",
-        { refusal: true },
-      );
     if (/\bjain\b/.test(q)) s.diet = "jain";
     else if (
       /\bveg(etarian)?\b/.test(q) &&
@@ -555,6 +540,22 @@ export async function chat(
         "An item in your cart conflicts with that restriction. Please remove it before continuing.",
         { refusal: true },
       );
+    if (conflicts.length) {
+      delete s.options;
+      const quantity = count ? num(count) : 1;
+      const reason =
+        "I can’t add that because of your allergy or intolerance restriction (" +
+        conflicts.join(", ") +
+        ").";
+      if (!current.items.length && quantity >= 1 && quantity <= 100) {
+        s.offer = { quantity, terms: parseFood(q).terms };
+        return await finish(
+          reason + " Would you like compatible alternatives?",
+          { refusal: true, clarification: true },
+        );
+      }
+      return await finish(reason, { refusal: true });
+    }
     if (edit) {
       const n = revised!;
       if (!Number.isInteger(n) || n < 1 || n > 100)
@@ -640,6 +641,7 @@ export async function chat(
       ? s.search
       : food;
     const known =
+      !!discover ||
       terms.length ||
       named ||
       budget ||
@@ -654,7 +656,7 @@ export async function chat(
     if (parsed?.budget)
       s.budget = Math.min(s.budget ?? Infinity, parsed.budget);
     if (parsed?.eta) s.eta = Math.min(s.eta ?? Infinity, parsed.eta);
-    const count = requestedCount(q);
+
     const quantity =
       pick || refining
         ? (revised ?? (s.quantity || 1))
@@ -697,6 +699,7 @@ export async function chat(
     );
     const search = {
       named,
+      related: discover?.terms ?? (refining ? s.search.related : undefined),
       terms,
       seen: [...seen],
       maxPrice: refining ? s.search.maxPrice : undefined,
@@ -719,7 +722,9 @@ export async function chat(
       try {
         const { similarities } = await import("./semantic.ts");
         similarity = await similarities(
-          terms.length ? terms.join(" ") : search.concept || q,
+          terms.length
+            ? terms.join(" ")
+            : search.related?.join(" ") || search.concept || q,
         );
         send({
           usage: {
@@ -1086,7 +1091,16 @@ export async function chat(
         ))
     ) {
       s.search = search;
-      s.options = diversified(choices, score);
+      s.options = search.related?.length
+        ? alternativeOptions(
+            choices,
+            search.related,
+            quantity,
+            p.budget,
+            score,
+            semanticScore,
+          )
+        : diversified(choices, score);
       s.optionRevision = current.revision;
       return await finish(
         (quantity > 1
