@@ -13,8 +13,13 @@ const stops = new Set(
 );
 const ordinals = ["first", "second", "third", "pehla", "dusra", "teesra"];
 export function choiceIndex(q: string) {
+  q = q
+    .replace(/\b(?:doosra|dusri|doosri)\b/g, "dusra")
+    .replace(/\bpehli\b/g, "pehla")
+    .replace(/\b(?:teesri|tisra)\b/g, "teesra")
+    .replace(/\s+(?:lelo|le lo|chahiye|add kar do|kar do)$/, "");
   const n = q.match(
-    /^(?:(?:choose|pick|take|add|select|option|number|i want|i'll take) )?(?:the )?(?:(?:option|number) )?#?(\d+|first|second|third|pehla|dusra|teesra)(?: one| option| wala)?(?: please)?$/,
+    /^(?:(?:choose|pick|take|add|select|option|number|i want|i'll take) )?(?:the )?(?:(?:option|number) )?#?(\d+|first|second|third|pehla|dusra|teesra)(?: one| option| wala| wali)?(?: please)?$/,
   )?.[1];
   return n
     ? /^\d+$/.test(n)
@@ -188,6 +193,16 @@ export function normalizeRequest(text: string) {
       .replace(/\s+/g, " "),
   )
     .replace(/दोसा|डोसा|दोसे|डोसे/g, "dosa")
+    .replace(/।/g, " ")
+    .replace(/\b(?:jaldi se|as soon as possible)\b/g, "quick")
+    .replace(/\b(?:sabse jaldi|sabse tez)\b/g, "fastest")
+    .replace(/\b(?:thoda )?kam (?:teekha|tikha|mirchi)\b/g, "less spicy")
+    .replace(/\b(?:aur sasta|thoda sasta|kam daam|kam paise)\b/g, "cheaper")
+    .replace(
+      /\b(?:a little|slightly|a bit) (less spicy|cheaper|faster)\b/g,
+      "$1",
+    )
+    .replace(/\bdo not\b/g, "don't")
     .replace(/जैन/g, "jain")
     .replace(/शाकाहारी/g, "vegetarian")
     .replace(/ऑर्डर/g, "order")
@@ -208,7 +223,7 @@ export function normalizeRequest(text: string) {
       "order",
     )
     .replace(
-      /\b(?:ek|do|teen|char|chaar|paanch)\b(?=\s+(?:plates?|servings?|portions?|[a-z]+(?:\s+chahiye|\s+dena)))/g,
+      /\b(?:ek|do|teen|char|chaar|paanch)\b(?=\s+(?:plates?|servings?|portions?|(?:[a-z]+\s+){1,5}(?:chahiye|dena)))/g,
       (w) =>
         String(
           (
@@ -236,6 +251,55 @@ export function normalizeRequest(text: string) {
       "avoid ",
     )
     .replace(/\brs\.\s*/g, "rs ");
+}
+// Parse cart commands independently of dish names and checkout consent.
+// "do" is a count only in a numeric slot, never in "do not" or "kar do".
+const hindiCounts: Record<string, number> = {
+  ek: 1,
+  do: 2,
+  teen: 3,
+  char: 4,
+  chaar: 4,
+  panch: 5,
+  paanch: 5,
+  chhe: 6,
+  saat: 7,
+  aath: 8,
+  nau: 9,
+  das: 10,
+};
+export function quantityEdit(q: string, previous: number) {
+  const phrase = q
+    .replace(/(?:इसे|इसको)/g, "isko")
+    .replace(/कर दो|कर 2|करदो/g, "kar do")
+    .replace(/बना (?:दो|2)/g, "bana do")
+    .replace(/और/g, "aur")
+    .replace(/\b(?:please|zara|bas|sirf|plz)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (/\b(?:not|never|dont|don't|mat|nahi|cancel|remove)\b/.test(phrase))
+    return;
+  const count = (word: string) =>
+    hindiCounts[word] ?? (word === "one" ? 1 : Number(word));
+  const relative = phrase.match(
+    /^(?:(?:add|aur) )?(\d+|[a-z]+) (more|aur|extra|less|fewer|kam)(?: (?:add )?(?:kar ?do|do|karo))?$/,
+  );
+  if (relative && Number.isFinite(count(relative[1])))
+    return (
+      previous +
+      (/less|fewer|kam/.test(relative[2]) ? -1 : 1) * count(relative[1])
+    );
+  if (/^(?:double it|double that|double kar do|double kardo)$/.test(phrase))
+    return previous * 2;
+  const absolute =
+    phrase.match(
+      /^(?:(?:isko|ise|isey|quantity|qty|count|usko|inhe|in dono ko|ab) )*(\d+|[a-z]+)(?: (?:plates?|portions?|servings?|pieces?))? (?:kar ?do|karo|bana ?do|rakh ?do|chahiye|kar dena)$/,
+    ) ??
+    phrase.match(
+      /^(?:isko|ise|quantity|qty|set (?:the )?quantity to|change (?:the )?quantity to|make (?:them|those)) (\d+|[a-z]+)$/,
+    );
+  if (absolute && Number.isFinite(count(absolute[1])))
+    return count(absolute[1]);
 }
 export function requestedCount(q: string) {
   const clean = q.replace(
@@ -266,11 +330,17 @@ const weight = (x: string) =>
   (1 + Math.log((1 + documents.length) / (1 + (df.get(x) || 0)))) ** 2;
 const norm = (a: string[]) =>
   Math.sqrt(a.reduce((sum, x) => sum + weight(x), 0));
+// Exclude instruction and constraint vocabulary before fuzzy catalogue lookup.
+const syntax = new Set(
+  words(
+    "order bring send choose find please want looking need show like with without within under below less than more above least maximum minimum most limit budget between cost price rated rating stars minute minutes hours delivery arrives arrive gets here fast quick spicy mild vegetarian nonveg jain light dish dishes meals option options lunch dinner breakfast rupees serving servings plates portions",
+  ),
+);
 export function suggestTerm(q: string) {
   let best = "",
     score = 0.54;
   for (const token of words(q)) {
-    if (token.length < 4 || canonical(token)) continue;
+    if (token.length < 4 || syntax.has(token) || canonical(token)) continue;
     const query = grams(token);
     for (const { w, g } of documents) {
       if (Math.abs(w.length - token.length) > 2 || w[0] !== token[0]) continue;
@@ -297,20 +367,56 @@ export function diversified(rows: any[], score: (d: any) => number) {
     })
     .slice(0, 3);
 }
+const cuisineById = new Map(restaurants.map((r) => [r.id, r.cuisine]));
+const cuisinesByWord = new Map<string, Set<string>>();
+for (const dish of dishes) {
+  const cuisine = cuisineById.get(dish.restaurant_id);
+  if (!cuisine) continue;
+  for (const term of words(dish.name + " " + cuisine)) {
+    if (!cuisinesByWord.has(term)) cuisinesByWord.set(term, new Set());
+    cuisinesByWord.get(term)!.add(cuisine);
+  }
+}
 export function alternativeOptions(
   rows: any[],
   terms: string[],
   quantity: number,
   budget: number,
   score: (d: any) => number,
+  similarity?: (d: any) => number,
+  seen: ReadonlySet<string> = new Set(),
 ) {
-  const overlap = (d: any) =>
-    terms.filter((w) => words(d.name).includes(w)).length;
-  const best = Math.max(0, ...rows.map(overlap));
-  const candidates = best ? rows.filter((d) => overlap(d) === best) : rows;
+  // Learn cuisine associations from all catalogue menus, including other cities.
+  // Only the already filtered rows are eligible to be shown.
+  const related = new Set(
+    terms.flatMap((t) => [...(cuisinesByWord.get(t) ?? [])]),
+  );
+  const overlap = (d: any) => terms.filter((t) => words(d.name).includes(t));
+  const pool = rows.map((d) => ({
+    ...d,
+    matchedTerms: overlap(d),
+    cuisine: cuisineById.get(d.restaurant_id),
+  }));
+  const best = Math.max(0, ...pool.map((d) => d.matchedTerms.length));
+  const candidates = pool.filter(
+    (d) =>
+      d.matchedTerms.length === best &&
+      !seen.has(d.name.toLowerCase().split(" (")[0]),
+  );
+  const relevance = (d: any) =>
+    (related.has(d.cuisine) ? 1 : 0) + (similarity?.(d) ?? 0) * 3;
   const options = diversified(
     candidates,
-    (d) => score(d) - Math.max(0, d.price * quantity - budget) * 0.001,
+    (d) =>
+      score(d) +
+      relevance(d) * 5 -
+      (d.price * quantity > budget ? 3 : 0) -
+      Math.max(0, d.price * quantity - budget) * 0.002,
+  );
+  // Prefer options inside the profile budget when relevance is comparable.
+  options.sort(
+    (a, b) =>
+      Number(a.price * quantity > budget) - Number(b.price * quantity > budget),
   );
   return options.map((d) => ({
     ...d,

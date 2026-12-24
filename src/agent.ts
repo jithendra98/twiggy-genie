@@ -2,6 +2,7 @@ import {
   parseFood,
   normalizeRequest,
   requestedCount,
+  quantityEdit,
   suggestTerm,
   limits,
   choiceIndex,
@@ -172,7 +173,7 @@ export async function chat(
   let q = normalizeRequest(text)
     .replace(/\b(?:pehle wala|wahi dobara)\b/g, "usual")
     .replace(/\b(?:less hot|kam mirchi)\b/g, "less spicy")
-    .replace(/\b(?:make that double|double it|ek aur)\b/g, "make it two")
+    .replace(/\b(?:make that double)\b/g, "make it two")
     .replace(/मुझे/g, "mujhe")
     .replace(/चाहिए/g, "chahiye")
     .replace(/पनीर/g, "paneer")
@@ -243,12 +244,13 @@ export async function chat(
       q = "find " + (s.quantity || 1) + " " + s.correction;
     delete s.correction;
     if (s.searchRaise && yes.test(q) && !s.pending) {
-      const { revision, limit, options } = s.searchRaise;
+      const { revision, limit, options, search } = s.searchRaise;
       delete s.searchRaise;
       const now = await call("view_cart");
       if (now.revision !== revision)
         return await finish("The cart changed. Please search again.");
       s.budget = limit;
+      s.search = search;
       s.options = options;
       s.optionRevision = revision;
       return await finish(
@@ -277,6 +279,11 @@ export async function chat(
     }
     delete s.raise;
     if (yes.test(q)) {
+      if (!s.pending && s.options?.length)
+        return clarify(
+          "Which option number would you like to review?",
+          "Kaunsa option dekhna hai?",
+        );
       if (!s.pending)
         return clarify(
           "Which cart would you like to review first?",
@@ -363,37 +370,56 @@ export async function chat(
       )
     )
       return await finish("Your cart is unchanged.", { refusal: true });
+    if (
+      /\b(?:mat|nahi|nahin|dont|don't|never|do not)\s+(?:kar|karo|karna|kijiye|badhao|ghatao|change|set|double|add|increase|decrease|bana)\b|मत\s+कर/.test(
+        q,
+      )
+    )
+      return await finish(hi ? "Cart nahi badla." : "Your cart is unchanged.", {
+        refusal: true,
+      });
+    if (
+      /\b(?:calories|calorie|kcal|carbs?|macros?|protein|sodium|fat[- ]free|low[- ]fat|sugar[- ]free|diabetic|keto|vegan|halal)\b/.test(
+        q,
+      )
+    ) {
+      delete s.options;
+      return await clarify(
+        "The menu doesn't verify that requirement, so I left your cart unchanged. What verified diet or ingredient filter would you like to use?",
+        "Menu mein yeh jaankari nahi hai. Kaunsa diet ya ingredient filter chahiye?",
+      );
+    }
     const last = current.items.at(-1);
+    const more =
+      /^(?:(?:show|give|suggest)(?: me)? )?(?:more(?: options| choices| dishes)?|other options|anything else|something else|next(?: page| options)?|kuch aur(?: dikhao)?|aur (?:dikhao|options))$/.test(
+        q,
+      );
+    const intended = quantityEdit(q, last?.quantity ?? s.quantity ?? 1);
+    const setCount = q.match(
+      /\b(?:make (?:it|that)|change (?:it )?to|isko|इसे) (\d+|two|three|one|do|teen|दो)\b(?!\.\d|\s*(?:min|hours?|hrs?|rupees?|rs\b|bucks|stars?))/,
+    );
+    const revised = intended ?? (setCount ? num(setCount[1]) : undefined);
     const refining =
       !current.items.length &&
       s.options?.length &&
       s.search &&
-      /^(?:(?:please |now |only |also |but |and |show me |make (?:it|those|them) |keep (?:it|them) )*)(?:under|below|within|at most|cheaper|quicker|faster|more spicy|less spicy|milder|mild|spicier|no |without |avoid |gluten free|dairy free|rated |at least |jain|vegetarian|veg only)/.test(
-        q,
-      ) &&
+      (more ||
+        revised !== undefined ||
+        /^(?:(?:please |now |only |also |but |and |show me |make (?:it|those|them) |keep (?:it|them) )*)(?:under|below|within|at most|cheaper|quicker|faster|more spicy|less spicy|milder|mild|spicier|no |without |avoid |gluten free|dairy free|rated |at least |jain|vegetarian|veg only)/.test(
+          q,
+        )) &&
       !parseFood(q).terms.length;
     if (refining && s.optionRevision !== current.revision)
       return await clarify(
         "The cart changed. What would you like to search for again?",
         "Kya dhundhu?",
       );
-    let edit = q.match(
-      /(?:make (?:it|that)|change (?:it )?to|isko|इसे) (\d+|two|three|one|do|teen|दो)/,
-    );
-    if (
-      /^(double it|ek aur)$/.test(text.toLowerCase().trim()) &&
-      current.items.length === 1
-    )
-      edit = [
-        "",
-        String(
-          text.toLowerCase().startsWith("double")
-            ? last.quantity * 2
-            : last.quantity + 1,
-        ),
-      ] as RegExpMatchArray;
+    const edit = !refining && revised !== undefined;
     const replace =
-      !refining && /\b(swap|replace|less spicy|kam spicy|kam teekha)\b/.test(q);
+      !refining &&
+      (/\b(swap|replace)\b/.test(q) ||
+        (!!current.items.length &&
+          /\b(less spicy|kam spicy|kam teekha)\b/.test(q)));
     const remove = /\b(remove|hata do|delete item)\b/.test(q);
     const { budget, eta } = limits(q);
     if (/\b(?:order|add|make it|bring|get)\s+(?:-\d+|\d+\.\d+)\b/.test(q))
@@ -530,7 +556,7 @@ export async function chat(
         { refusal: true },
       );
     if (edit) {
-      const n = num(edit[1]);
+      const n = revised!;
       if (!Number.isInteger(n) || n < 1 || n > 100)
         return await clarify(
           "How many servings, from 1 to 100?",
@@ -631,7 +657,7 @@ export async function chat(
     const count = requestedCount(q);
     const quantity =
       pick || refining
-        ? s.quantity || 1
+        ? (revised ?? (s.quantity || 1))
         : count
           ? num(count)
           : (parsed?.quantity ?? (replace ? target.quantity : 1));
@@ -663,6 +689,20 @@ export async function chat(
       : "";
     let keyword = named || terms.join(" ") || inferred;
     const priorOptions = s.options;
+    const baseDish = (d: any) => d.name.toLowerCase().split(" (")[0];
+    const seen = new Set<string>(
+      more && refining
+        ? [...(s.search.seen ?? []), ...priorOptions.map(baseDish)]
+        : [],
+    );
+    const search = {
+      named,
+      terms,
+      seen: [...seen],
+      maxPrice: refining ? s.search.maxPrice : undefined,
+      maxEta: refining ? s.search.maxEta : undefined,
+      concept: refining ? s.search.concept : undefined,
+    };
     if (!pick) {
       delete s.options;
       delete s.search;
@@ -678,7 +718,9 @@ export async function chat(
     ) {
       try {
         const { similarities } = await import("./semantic.ts");
-        similarity = await similarities(q);
+        similarity = await similarities(
+          terms.length ? terms.join(" ") : search.concept || q,
+        );
         send({
           usage: {
             model: "MiniLM · semantic ranking",
@@ -703,15 +745,16 @@ export async function chat(
     }
     const conceptOnly =
       !keyword &&
-      !known &&
+      (!known || search.concept) &&
       !pick &&
       !replace &&
       !usual &&
       similarity &&
       Math.max(...similarity.values()) >= 0.38;
-    if (!keyword && !pick && !usual && !replace) {
+    if (conceptOnly) search.concept ??= q;
+    if (!keyword && !pick && !usual && !replace && !refining) {
       const suggestion =
-        /\b(something|anything|kuch|breakfast|snacks?|lunch|dinner|meal|meals|food|surprise me)\b/.test(
+        /\b(something|anything|kuch|dish(?:es)?|breakfast|snacks?|lunch|dinner|meal|meals|food|surprise me)\b/.test(
           q,
         )
           ? undefined
@@ -767,6 +810,14 @@ export async function chat(
         f.max_eta ?? Infinity,
         priorOptions[0].eta_minutes - 1,
       );
+    if (refining) {
+      if (search.maxPrice != null)
+        f.max_price = Math.min(f.max_price ?? Infinity, search.maxPrice);
+      if (search.maxEta != null)
+        f.max_eta = Math.min(f.max_eta ?? Infinity, search.maxEta);
+    }
+    search.maxPrice = f.max_price;
+    search.maxEta = f.max_eta;
     const history = u.memory
       ? (await orders(db, uid))
           .filter((o) => o.status === "DELIVERED")
@@ -809,6 +860,7 @@ export async function chat(
       );
     if (
       !conceptOnly &&
+      !refining &&
       !keyword &&
       !wanted &&
       !replace &&
@@ -824,7 +876,10 @@ export async function chat(
         "What dish or cuisine should I look for?",
         "Kaunsi dish ya cuisine chahiye?",
       );
-    if (/(?:quick|jaldi)/.test(q) && !s.eta) f.max_eta = 35;
+    if (/(?:quick|jaldi)/.test(q) && !s.eta) {
+      f.max_eta = Math.min(35, f.max_eta ?? Infinity);
+      search.maxEta = f.max_eta;
+    }
     if (replace && mild && target.spice_level === 0)
       return await finish(
         "This item is already at the lowest spice level. Would you like a different dish?",
@@ -862,6 +917,19 @@ export async function chat(
           d.price * 0.008 +
           (hot ? d.spice_level : 0) +
           Math.min(2, affinity.get(d.id) || 0);
+    if (seen.size && (choices.length || search.concept)) {
+      choices = choices.filter((d: any) => !seen.has(baseDish(d)));
+      if (!choices.length) {
+        s.options = priorOptions;
+        s.search = search;
+        return await finish(
+          hi
+            ? "Aur matching dishes nahi hain. Pichle options mein se kaunsa chahiye?"
+            : "No more distinct matches within your limits. Which previous option would you like?",
+          { options: priorOptions, clarification: true },
+        );
+      }
+    }
     choices.sort((a: any, b: any) => score(b) - score(a));
     if (!choices.length) {
       if (keyword && !replace && !wanted && !current.restaurant) {
@@ -875,8 +943,11 @@ export async function chat(
           quantity,
           p.budget,
           score,
+          semanticScore,
+          seen,
         );
         if (candidates.length) {
+          s.search = search;
           s.options = candidates;
           s.optionRevision = current.revision;
           const costs = candidates
@@ -893,7 +964,17 @@ export async function chat(
                 " × " +
                 fmt(x.price) +
                 " = " +
-                fmt(x.subtotal),
+                fmt(x.subtotal) +
+                " · " +
+                x.eta_minutes +
+                " min" +
+                (x.matchedTerms.length
+                  ? " · " +
+                    (hi ? "milta hai: " : "matches ") +
+                    x.matchedTerms.join(", ")
+                  : x.cuisine
+                    ? " · " + x.cuisine
+                    : ""),
             )
             .join("\n");
           const warning = candidates.some((x: any) => x.subtotal > 2000)
@@ -909,6 +990,11 @@ export async function chat(
               " in " +
               p.city +
               ". Your cart is unchanged." +
+              (terms.length && !candidates[0].matchedTerms.length
+                ? hi
+                  ? " Yeh alag dishes hain."
+                  : " These dishes have no direct name match."
+                : "") +
               warning +
               "\n" +
               costs +
@@ -924,6 +1010,16 @@ export async function chat(
             },
           );
         }
+      }
+      if (seen.size) {
+        s.options = priorOptions;
+        s.search = search;
+        return await finish(
+          hi
+            ? "Aur options nahi hain. Pichle options mein se kaunsa chahiye?"
+            : "No other compatible options. Which previous option would you like?",
+          { options: priorOptions, clarification: true },
+        );
       }
       if (!current.restaurant && !wanted && !replace && s.budget && cap) {
         const wider = await call("search_restaurants", {
@@ -942,8 +1038,14 @@ export async function chat(
             quantity,
             limit,
             score,
+            semanticScore,
           );
-          s.searchRaise = { revision: current.revision, limit, options };
+          s.searchRaise = {
+            revision: current.revision,
+            limit,
+            options,
+            search,
+          };
           return await finish(
             "No match within " +
               fmt(s.budget) +
@@ -983,7 +1085,7 @@ export async function chat(
           q,
         ))
     ) {
-      s.search = { named, terms };
+      s.search = search;
       s.options = diversified(choices, score);
       s.optionRevision = current.revision;
       return await finish(

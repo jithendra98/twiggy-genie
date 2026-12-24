@@ -119,6 +119,54 @@ await scenario(
     await say("no thanks");
   },
 );
+await scenario(
+  "Jain food with a deadline followed by a price ceiling",
+  { diet: "jain" },
+  async (say) => {
+    const a = await say(
+      "Order any Jain dish within 25 minutes for less than Rs 250",
+    );
+    assert(
+      a.preview?.items.every((d) => d.veg_type === "veg" && d.jain_friendly),
+      a.text,
+    );
+    assert(a.preview.total <= 250 && a.preview.eta_minutes <= 25);
+    await say("no");
+  },
+);
+await scenario(
+  "Hinglish edit, incremental change and negation",
+  { budget: 2000 },
+  async (say, cart) => {
+    const a = await say("Mujhe ek masala dosa chahiye");
+    for (const [command, n] of [
+      ["do kar do", 2],
+      ["ek aur", 3],
+      ["do kam kar do", 1],
+    ]) {
+      const b = await say(command);
+      assert.equal(b.preview.items[0].quantity, n);
+      assert.equal(b.preview.items[0].id, a.preview.items[0].id);
+    }
+    await say("isko teen mat karna");
+    assert.equal((await cart()).items[0].quantity, 1);
+  },
+);
+await scenario(
+  "Hinglish option selection needs an explicit choice",
+  { budget: 1200 },
+  async (say, cart) => {
+    await say("Show me dosas");
+    const r = await say("do kar do");
+    assert(r.options.length >= 2);
+    assert((await say("yes")).clarification);
+    assert.equal((await cart()).total, 0);
+    const selected = await say("doosra wala");
+    assert.equal(selected.preview.items[0].id, r.options[1].id);
+    assert.equal(selected.preview.items[0].quantity, 2);
+    await say("nahi");
+  },
+);
 console.log(
   tests.length,
   "conversation scenarios passed with no persisted orders",

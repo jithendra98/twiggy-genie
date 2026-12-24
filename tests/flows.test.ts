@@ -8,7 +8,7 @@ import { connect, runTool } from "../src/mcp.ts";
 let server: Server, base: string;
 const profile = {
   diet: "veg",
-  allergens: [],
+  allergens: [] as string[],
   budget: 500,
   city: "Bengaluru",
   address: "Sample address",
@@ -321,4 +321,110 @@ test("Hindi dictation preserves a whole dish name, count and rupee limit", async
   assert.equal(a.preview.items[0].quantity, 2);
   assert.match(a.preview.items[0].name, /dosa/i);
   assert(a.preview.total <= 800);
+});
+test("time and price language cannot trigger a dish spelling correction", async () => {
+  const { say } = await session({ ...profile, diet: "jain" });
+  for (const [prompt, cap, eta] of [
+    ["Order any Jain dish within 25 minutes for less than Rs 250", 250, 25],
+    ["Bring a Jain meal in 35 minutes below INR 300", 300, 35],
+  ] as const) {
+    const a = await say(prompt);
+    assert(a.preview, a.text);
+    assert(a.preview.items[0].jain_friendly);
+    assert(a.preview.total <= cap && a.preview.eta_minutes <= eta);
+    await say("clear cart");
+  }
+});
+test("short edits use the current line, including spoken relative quantities", async () => {
+  const { say } = await session({ ...profile, budget: 3000 });
+  const a = await say("Order one dosa");
+  for (const [text, count] of [
+    ["do kar do", 2],
+    ["ek aur", 3],
+    ["do kam kar do", 1],
+    ["teen plates bana do", 3],
+    ["दो कर दो", 2],
+    ["add one more", 3],
+    ["double it", 6],
+  ] as const) {
+    const b = await say(text);
+    assert.equal(b.preview?.items[0].id, a.preview.items[0].id, text);
+    assert.equal(b.preview.items[0].quantity, count, text);
+    assert(!b.order);
+  }
+});
+test("option refinements retain dish and quantity until explicit Hinglish selection", async () => {
+  const { say } = await session({ ...profile, budget: 1500 });
+  await say("show me dosas");
+  const a = await say("do kar do");
+  assert(a.options?.length >= 2 && !a.preview, a.text);
+  assert((await say("yes")).clarification);
+  const b = await say("doosra wala");
+  assert.equal(b.preview.items[0].id, a.options[1].id);
+  assert.equal(b.preview.items[0].quantity, 2);
+});
+test("relative edit does not silently lift the spending limit", async () => {
+  const { say } = await session();
+  const a = await say("order a dosa under 500");
+  const b = await say("das kar do");
+  assert(b.clarification && !b.preview);
+  await say("nahi");
+  assert.equal((await say("review")).preview.total, a.preview.total);
+});
+test("more results preserve constraints and exclude previously shown base names", async () => {
+  const { say } = await session({ ...profile, allergens: ["peanut"] });
+  const a = await say("show vegetarian meals under 450");
+  const b = await say("kuch aur dikhao");
+  assert(a.options?.length && b.options?.length && !b.preview);
+  for (const d of b.options) {
+    assert(
+      !a.options.some(
+        (x: any) => x.name.split(" (")[0] === d.name.split(" (")[0],
+      ),
+    );
+    assert(
+      d.price <= 450 && d.veg_type === "veg" && !d.allergens.includes("peanut"),
+    );
+  }
+});
+test("compound Hinglish dish names, negated edits and unsupported nutrition", async () => {
+  const { say } = await session({ ...profile, budget: 1500 });
+  const first = await say("Mujhe do masala dosa chahiye");
+  assert.equal(first.preview.items[0].quantity, 2);
+  assert((await say("isko teen mat karna")).refusal);
+  assert.equal((await say("review")).preview.total, first.preview.total);
+  assert((await say("order a meal under 300 calories")).clarification);
+  assert(!(await say("yes")).order);
+  assert.equal((await say("review")).preview.total, first.preview.total);
+});
+test("alternatives preserve the strongest menu overlap and respect the previous page", async () => {
+  const { alternativeOptions } = await import("../src/understanding.ts");
+  const rows = [
+    "Potato roll",
+    "Potato roll (Large)",
+    "Potato wrap",
+    "Carrot soup",
+  ].map((name, i) => ({ name, price: 100 + i, restaurant_id: "fictional" }));
+  const list = alternativeOptions(rows, ["potato", "paratha"], 2, 300, (d) =>
+    d.name.includes("soup") ? 100 : 1,
+  );
+  assert.equal(list.length, 2);
+  assert(
+    list.every(
+      (d) => d.matchedTerms.includes("potato") && d.subtotal === 2 * d.price,
+    ),
+  );
+  const seen = new Set(list.map((d) => d.name.toLowerCase().split(" (")[0]));
+  assert.equal(
+    alternativeOptions(
+      rows,
+      ["potato", "paratha"],
+      2,
+      300,
+      () => 1,
+      undefined,
+      seen,
+    ).length,
+    0,
+  );
 });
