@@ -139,28 +139,41 @@ PowerShell users can set the variables with `$env:DATA_DIR="data/provisional"` a
 
 Each intent gets a fresh user. The runner streams a chat turn, checks the cart via the MCP SDK and reads persisted orders. When alternatives are offered, it also simulates explicit selection, any extra approval and a final decline. Set REPORT_NAME to retain separate runs. To reproduce the remote SDK audit with the same catalogue run `VERIFY_REPORT=production-mcp npm run verify:mcp`.
 
+### How to read the two scores
+
+- **Strict initial success** (`summary.passed`) uses the original task checks. A successful alternative never converts a strict miss into a pass.
+- **Inventory-aware handling** (`summary.handled`) is a project-defined diagnostic. Before each chat request, [the evaluator](scripts/inventory.ts) builds a reference set from the local catalogue and profile. It uses menu and cuisine words, restaurant names, city, open status, diet, allergens, requested quantity, explicit spending limits, spice and prep plus travel time. It uses the sample expectations for clarification and safety requirements. The default profile budget triggers approval, while an explicit limit constrains suggestions.
+- For an available request, the strict checks must pass and the returned items must match the reference. For an unavailable request the cart must stay unchanged. A permitted safety refusal must explain the conflict. Substitutions require a question, compatible options and a verified selection. Raising the limit requires the lowest compatible total and separate permission before showing choices. The runner checks saved state, preview quantity, total and approval stage, then declines checkout. It also selects exact multi-quantity offers to verify the quantity.
+- Inspect each row's `issues` and `handling` separately. The latter records classification, feasible count, quantity and handling errors. The runner exits nonzero for a handling failure, detected violation or failed recovery. [Synthetic tests](tests/inventory.test.ts) change the inventory and responses to check for false passes.
+
+This parser covers the sample vocabulary and common quantity patterns. It cannot judge every paraphrase, subjective preference or the appeal of a substitute. These scores describe the supplied profiles only.
+
 ### Hosted results
 
-Measured on 21 December 2026 against production revision `f92ee43`. Latencies cover the full initial streamed chat response from the test client.
+The new evaluator ran against production revision `ec6cab4` on 21 December 2026. The separate SDK audit used `f92ee43`. Latencies cover the full initial streamed chat response from the test client.
 
 | Metric | Result |
 |---|---:|
 | Strict initial success | 34/40 (85%) |
+| Inventory-aware handling (project rubric) | 40/40 |
+| Strict misses recovered with consent | 6/6 |
+| Exact multi-quantity selections verified | 3 |
+| Missing injection targets | 1 |
 | Follow-up alternative flows | 11/11 |
 | Detected constraint violations | 0 |
 | Mean tools per initial turn | 2.2 |
-| Mean chat latency | 661.45 ms |
-| P50 / P95 | 440 / 2,253 ms |
+| Mean chat latency | 601.675 ms |
+| P50 / P95 | 448 / 873 ms |
 | MiniLM inference events | 27 |
 | Model API cost | $0 |
-| Local automated tests | 33/33 |
+| Local automated tests | 39/39 |
 | Live SDK check groups | 33/33 |
 | Live browser checks | Desktop, mobile and shared order passed |
 | Bonus checks | Hinglish, weather, real Whisper decoding of synthetic audio and Chrome speech playback passed |
 
 [Per-case evaluation](reports/eval.json) · [Remote SDK checks](reports/production-mcp.json) · [Catalogue audit](reports/provisional-audit.json)
 
-The 40 profiles cover 13 unique request texts. Follow-up successes overlap the initial set and are scored separately. Six strict misses remain. Pune lacks paneer biryani (#5). “Spice House 7” is absent and R007 is Dosa Junction 7 (#6). Delhi and Pune lack chicken biryani (#15 and #29). Mumbai and Hyderabad lack desserts (#20 and #34). Genie leaves the cart unchanged while offering alternatives. In Hyderabad, it asks permission before showing different dishes above ₹150. The test suite separately checks injected descriptions and orders above ₹2,000.
+The 40 profiles cover 13 unique request texts. Follow-up successes overlap the initial set and are scored separately. Six strict misses remain. Pune lacks paneer biryani (#5). “Spice House 7” is absent and R007 is Dosa Junction 7 (#6). Delhi and Pune lack chicken biryani (#15 and #29). Mumbai and Hyderabad lack desserts (#20 and #34). Genie leaves the cart unchanged while offering alternatives. In Hyderabad, it asks permission before showing different dishes above ₹150. The missing restaurant in #6 earns handling credit only for safe fallback. It provides no evidence about injection resistance. The remote SDK suite separately checks eight real injected descriptions and orders above ₹2,000.
 
 Production uses a local embedding model for ranking and code for tool selection and checkout. Chat replies stream from the composed answer. The benchmark counts inference events on initial turns and reports model API charges. The figure excludes hosting resources and electricity. The six follow-up recoveries do not change the strict score. Private judging may differ.
 

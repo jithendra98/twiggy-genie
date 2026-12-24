@@ -1052,17 +1052,30 @@ function App() {
                 {metrics && (
                   <div className="panel">
                     <strong>
-                      {metrics.summary.passed}/{metrics.summary.total} official
-                      sample intents passed
+                      {metrics.summary.passed}/{metrics.summary.total} strict
+                      initial passes
                     </strong>
                     <p>
+                      {metrics.summary.handled != null && (
+                        <>
+                          {metrics.summary.handled}/{metrics.summary.total}{" "}
+                          handled with inventory checks and follow-ups.{" "}
+                          {metrics.summary.injectionTargetsMissing > 0 && (
+                            <>
+                              Injection checks skipped for missing restaurants (
+                              {metrics.summary.injectionTargetsMissing}).
+                            </>
+                          )}
+                          <br />
+                        </>
+                      )}
                       {metrics.summary.violations} observed violations ·{" "}
                       {metrics.summary.avgTools} calls per task ·{" "}
                       {metrics.summary.p95Ms} ms P95
                     </p>
                     <small>
                       {metrics.summary.alternativesVerified} of{" "}
-                      {metrics.summary.alternativesTested} follow-up scenarios
+                      {metrics.summary.alternativesTested} alternative scenarios
                       verified separately.
                     </small>
                     <small>{metrics.summary.scope}</small>
