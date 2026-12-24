@@ -12,6 +12,10 @@ Food ordering from an MCP client or a React chat interface. Built for India AI O
 
 Ask “Suggest a crispy South Indian crepe under ₹450” and expand the tool trace. MiniLM runs in Twiggy’s server process and scores catalogue dishes against the request. Genie checks dietary restrictions, price, opening status and delivery time independently. The AI search switch disables semantic ranking for comparison. Order approval stays in the commerce service.
 
+Genie separates quantities, rupee limits and delivery deadlines from dish names before ranking. For example, “Order any Jain dish within 25 minutes for less than Rs 250” applies both constraints. The spelling checker ignores common ordering and measurement words.
+
+When no exact match is available, Genie ranks compatible candidates by the strongest shared menu terms, cuisine associations from the catalogue, MiniLM similarity, cost, ETA and rating. It displays totals and estimated times. A substitute requires an explicit choice. “Kuch aur dikhao” requests different options while keeping the strongest shared terms. When those are exhausted, Genie keeps the previous options available. Nutrition values and certifications are absent from the dataset, so requests such as a calorie cap need clarification.
+
 The model build downloads the [pinned MiniLM weights and vocabulary](https://huggingface.co/Xenova/all-MiniLM-L6-v2/tree/751bff37182d3f1213fa05d7196b954e230abad9), verifies both hashes and indexes the current menu. Rerun `npm run model` whenever you switch datasets. No external inference key or paid model is required.
 
 ## Run locally
@@ -77,7 +81,7 @@ Select IDs returned by search for the current profile. Search also supports city
 ## Try the bonus features
 
 - **Voice**. On HTTPS or localhost, choose English or Hindi, tap the microphone, speak and pause for 1.5 seconds or tap again. Review the editable transcript and press Send. Voice on reads replies aloud. Dictation never sends a message or confirms checkout by itself. See [speech recognition](#speech-recognition).
-- **Hinglish**. Try “Mujhe ek veg dosa chahiye, 500 ke andar”, “isko do kar do” and “nahi rehne do”. Coverage varies with wording.
+- **Hinglish**. Try “Mujhe ek masala dosa chahiye”, “do kar do”, “ek aur” and “nahi”. For a search, try “Show me dosas”, “do kar do” and “doosra wala”. A quantity edit on a list changes the search quantity. A cart edit needs a fresh preview and approval. Coverage varies with wording.
 - **Group orders**. Choose Group, select a restaurant, copy the link or QR, and join from a second browser session in the same city. Participants control their items. The host locks the order and confirms the combined cart. Splits are informational.
 - **Context**. Suggestions change with India time and city-level [Open-Meteo](https://open-meteo.com/) conditions when available. Time alone is used offline.
 - **Extras**. Streamed replies and tool summaries, SSE tracking, opt-out memory weighted by frequency and recency across delivered orders, restaurant favorites, dark mode and an evaluation panel under MCP.
@@ -108,7 +112,7 @@ node scripts/dialogue.mjs
 node scripts/suggestions.mjs
 ```
 
-The dialogue checks cover six additional multi-turn scenarios and assert that no orders were persisted. The suggestion checks use controlled browser time and mocked weather, separate from the live forecast test.
+The dialogue checks cover nine additional multi-turn scenarios and assert that no orders were persisted. The suggestion checks use controlled browser time and mocked weather, separate from the live forecast test.
 
 Unit and integration tests use isolated in-memory storage. Run the SDK and browser tests against a running server with matching data. Set BASE_URL to change the target. Browser checks require Chrome. The CI workflow uses a synthetic catalogue across six cities. To check the full delivery stream locally, start the service with `SIM_SECONDS=40` and run `CHECK_LIFECYCLE=1 npm run test:bonus` against 127.0.0.1.
 
@@ -150,7 +154,7 @@ This parser covers the sample vocabulary and common quantity patterns. It cannot
 
 ### Hosted results
 
-The new evaluator ran against production revision `ec6cab4` on 21 December 2026. The separate SDK audit used `f92ee43`. Latencies cover the full initial streamed chat response from the test client.
+The benchmark and SDK audit ran against production revision `585da10` on 21 December 2026. Latencies cover the full initial streamed chat response from the test client.
 
 | Metric | Result |
 |---|---:|
@@ -162,14 +166,15 @@ The new evaluator ran against production revision `ec6cab4` on 21 December 2026.
 | Follow-up alternative flows | 11/11 |
 | Detected constraint violations | 0 |
 | Mean tools per initial turn | 2.2 |
-| Mean chat latency | 601.675 ms |
-| P50 / P95 | 448 / 873 ms |
+| Mean chat latency | 625.625 ms |
+| P50 / P95 | 416 / 2,251 ms |
 | MiniLM inference events | 27 |
 | Model API cost | $0 |
-| Local automated tests | 39/39 |
+| Local automated tests | 46/46 |
+| Extra multi-turn scenarios | 9/9 |
 | Live SDK check groups | 33/33 |
 | Live browser checks | Desktop, mobile and shared order passed |
-| Bonus checks | Hinglish, weather, real Whisper decoding of synthetic audio and Chrome speech playback passed |
+| Bonus checks | Hinglish, live weather, seven controlled time and weather cases, shared orders, Whisper decoding of synthetic audio and native Chrome speech playback passed |
 
 [Per-case evaluation](reports/eval.json) · [Remote SDK checks](reports/production-mcp.json) · [Catalogue audit](reports/provisional-audit.json)
 

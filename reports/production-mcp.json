@@ -1,7 +1,7 @@
 {
   "base": "https://twiggy-genie-eta.vercel.app",
-  "revision": "f92ee43",
-  "at": "2026-12-21T14:27:00.879Z",
+  "revision": "585da10",
+  "at": "2026-12-21T15:18:12.841Z",
   "passed": 33,
   "checks": [
     "Anonymous and invalid MCP credentials refused",
