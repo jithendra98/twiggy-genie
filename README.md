@@ -46,6 +46,7 @@ This is a retrospective summary of development assistance. The entries group wor
 | 21 Dec 2026 | Codex assisted with semantic search, ordering constraints and speech | Integrated MiniLM and Whisper, refined allergy and budget extraction and added multi-dish planning. Checked [model execution](scripts/check-ai.mjs), [dialogues](scripts/dialogue.mjs) and [synthetic dictation](scripts/dictation.mjs). |
 | 21 Dec 2026 | Codex assisted with data validation, evaluation and deployment | Compared the official archive with the working data, investigated six strict misses and added separate [inventory checks](scripts/inventory.ts). The [report](reports/eval.json) preserves the strict result. |
 | 23 Dec 2026 | Codex audited submission instructions | Checked authentication paths, configuration, feature evidence and Git history. Added the test access guide, feature table and this usage log. |
+| 24 Dec 2026 | Codex checked setup in a fresh checkout | Installed locked dependencies, built the app and compared the generated catalogue with the verified ZIP. Documented how to diagnose a mismatched catalogue before evaluation. |
 
 At runtime MiniLM classifies clauses and ranks menu items. Whisper transcribes speech in the browser. The [commerce service](src/commerce.ts) validates writes and confirmations. No hosted LLM account is required for the default setup.
 
@@ -76,6 +77,7 @@ Use Node.js 24, npm and a current browser. Start in the repository root.
 ```sh
 npm ci
 export DATA_DIR=data/fixture
+export PG_DIR=.local/fixture-demo
 npm run data:sample
 npm run audit:data
 npm run model
@@ -83,7 +85,22 @@ npm run build
 npm start
 ```
 
-On PowerShell, replace the export line with `$env:DATA_DIR="data/fixture"`. Set this variable in each shell running the demo or its tests.
+On PowerShell, replace the two export lines with `$env:DATA_DIR="data/fixture"` and `$env:PG_DIR=".local/fixture-demo"`. Set the same catalogue in each shell running the demo or its tests.
+
+### Check which catalogue is loaded
+
+Both catalogues contain 120 restaurants and 3,000 dishes. Before running a test, check `dir`, `intents` and `errors` in `npm run audit:data` in the **same terminal**. The audit reads files on disk. It cannot tell which catalogue a running server loaded at startup.
+
+| Expected result | Generated demo | Official v1 benchmark |
+|---|---|---|
+| `dir` | `data/fixture` | `data/provisional` |
+| `intents` / `uniqueRequests` | 0 / 0 | 40 / 13 |
+| `errors` | `[]` | `[]` |
+| `npm run model` output | 25 distinct dish names | 46 distinct dish names |
+
+- **Missing JSON file** — For the demo, run `npm run data:sample` and set `DATA_DIR` to exactly `data/fixture` using a forward slash. For the [official benchmark](#reproduce-the-official-benchmark), import the ZIP. The fixture has no `intents.json`.
+- **Unexpected menu or ranking** — Stop the server, select the intended `DATA_DIR` and its own `PG_DIR`, then run `npm run model` and restart with `npm start`. The two catalogues share the generated model index. If `DATABASE_URL` is set, the server uses PostgreSQL regardless of `PG_DIR`.
+- **Unknown restaurant warning on intent 6** — This is a [known discrepancy](data/README.md#known-discrepancies) in the official archive. Keep the input files unchanged.
 
 Open [the web app](http://127.0.0.1:3030) and choose **Try a demo order**. A fresh demo profile starts in Bengaluru. Use Profile to edit diet, allergens, budget, address or coordinates. Run one server at a time with the embedded database. Ctrl+C closes the database. For an alternative demo with two-minute simulated delivery and a local Ollama server with mistral:latest already installed, replace npm start with `npm run demo`.
 
@@ -194,11 +211,12 @@ npm ci
 python scripts/import_official.py /path/to/1797832421911-twiggy_genie_v1.zip
 export DATA_DIR=data/provisional
 export BASE_URL=https://twiggy-genie-eta.vercel.app
+export REPORT_NAME=production
 npm run audit:data
 npm run eval
 ```
 
-For a local benchmark, use the same imported files and start a separate service with the commands below. Run `npm run eval` in a second terminal with DATA_DIR=data/provisional and BASE_URL=http://127.0.0.1:3030. The synthetic CI fixture has no sample intents.
+For a local benchmark, use the same imported files. Stop the demo server before reusing its port. Start the official catalogue in the first terminal.
 
 ```sh
 export DATA_DIR=data/provisional
@@ -208,7 +226,18 @@ npm run build
 npm start
 ```
 
-PowerShell users can set the variables with `$env:DATA_DIR="data/provisional"` and `$env:BASE_URL="https://twiggy-genie-eta.vercel.app"` for the hosted run. Use the loopback URL for local runs.
+In a second terminal at the repository root, verify the catalogue again and save results to the ignored `reports/local.json`. The default report name would overwrite the published benchmark in your working tree.
+
+```sh
+export DATA_DIR=data/provisional
+export BASE_URL=http://127.0.0.1:3030
+export REPORT_NAME=local
+npm run audit:data
+npm run test:ai
+npm run eval
+```
+
+In PowerShell, replace each `export NAME=value` with `$env:NAME="value"`. Use `$env:BASE_URL="https://twiggy-genie-eta.vercel.app"` only when intentionally testing production.
 
 Each intent gets a fresh user. The runner streams a chat turn, checks the cart via the MCP SDK and reads persisted orders. When alternatives are offered, it also simulates explicit selection, any extra approval and a final decline. Set REPORT_NAME to retain separate runs. To reproduce the remote SDK audit with the same catalogue run `VERIFY_REPORT=production-mcp npm run verify:mcp`.
 
