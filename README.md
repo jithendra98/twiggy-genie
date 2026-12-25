@@ -8,6 +8,47 @@ Food ordering from an MCP client or a React chat interface. Built for India AI O
 
 ![Genie home with live cart and suggestions](docs/home.png)
 
+## Test logins
+
+| What to test | How to sign in |
+|---|---|
+| Quick browser demo | Open [Genie](https://twiggy-genie-eta.vercel.app/) in a private window and choose **Try a demo order**. Each click creates a fresh Bengaluru profile. No email or password is needed. |
+| Returning customer | Choose **New here? Create an account**. Use an email you control, a unique password of 8–256 characters and a test delivery profile. Choose **Create account**, then **Sign out**. Use the same email and password with **Sign in** to check persistence. |
+| Automated judge or external assistant | [Request a test token](#connect-via-mcp) with a JSON profile. Each request creates an isolated identity. Pass the token as a bearer credential to `/mcp`. |
+
+For a quick check, ask “Order a vegetarian dosa under 400”. Inspect the tool trace and cart, then choose **No thanks** at the preview. No order should be placed. To check account isolation, open a separate browser profile and start another demo. Its cart should be empty. There is no shared password or reusable public token.
+
+## Feature status
+
+| Round 2 item | Status | How to verify |
+|---|---|---|
+| M1 · Authentication and profile | Implemented | Use the [test logins](#test-logins) and edit the address, diet, allergens and budget under Profile. |
+| M2 · Commerce | Implemented with simulated delivery | Search by cuisine, rating, price or ETA. Check menu, cart, closed kitchens and order transitions in the [commerce service](src/commerce.ts). |
+| M3 · Remote MCP | Implemented | Discover [eight tools](#connect-via-mcp) through Streamable HTTP. [SDK checks](reports/production-mcp.json) cover authentication, stale approvals and replay protection. [Local tests](tests/main.test.ts) check expiry. |
+| M4 · Genie | Implemented with language limits | Try “make it two” after a preview. Check clarifications, changes, consent and refusals in the [dialogue suite](scripts/dialogue.mjs). |
+| M5 · Guardrails | Implemented for catalogue tags | Verify diet and allergy conflicts, a second approval above ₹2,000 and untrusted descriptions. [Known limits](#restrictions-and-quantities) include unfamiliar phrasing and missing ingredients. |
+| M6 · Evals | Reproducible with official files | [Hosted results](#hosted-results) show 34/40 strict and 40/40 under the separate inventory-aware rubric. |
+| G1 · Streaming and trace | Implemented | Expand a reply to inspect tool calls. The server streams the composed response in chunks. |
+| G2 · Preference memory | Implemented | Place a simulated order, then ask for “my usual” in the same account. Availability and profile checks still apply. |
+| G3 · Live tracking | Implemented | Keep the chat open after confirming a simulated order. Status updates arrive through server-sent events. |
+| Voice input and output | Browser dependent | [Speech recognition](#speech-recognition) covers on-device dictation, browser support and the synthetic microphone test. |
+| Hinglish | Supported for common requests | Try “Mujhe do dosa aur ek idli chahiye” in Bengaluru. Review both quantities before confirming. |
+| Group ordering | Implemented | Open a shared invite in a separate browser profile. Check the [guest contribution and host review flow](scripts/group-browser.mjs). |
+| Time and weather suggestions | Implemented | See the [controlled suggestion checks](scripts/suggestions.mjs) and [browser bonus tests](scripts/bonus.mjs). |
+
+## AI usage log
+
+This is a retrospective summary of development assistance. The entries group work by task. The linked files and Git history provide the implementation record.
+
+| Date (IST) | Tool and task | Output and verification |
+|---|---|---|
+| 21 Dec 2026 | OpenAI Codex assisted with implementation and debugging | Built the commerce service, authenticated MCP tools, chat interface and confirmation flow. Tested isolation, invalidation, concurrent checkout and rejection paths in [automated tests](tests/) and [remote checks](scripts/verify.mjs). |
+| 21 Dec 2026 | Codex assisted with semantic search, ordering constraints and speech | Integrated MiniLM and Whisper, refined allergy and budget extraction and added multi-dish planning. Checked [model execution](scripts/check-ai.mjs), [dialogues](scripts/dialogue.mjs) and [synthetic dictation](scripts/dictation.mjs). |
+| 21 Dec 2026 | Codex assisted with data validation, evaluation and deployment | Compared the official archive with the working data, investigated six strict misses and added separate [inventory checks](scripts/inventory.ts). The [report](reports/eval.json) preserves the strict result. |
+| 23 Dec 2026 | Codex audited submission instructions | Checked authentication paths, configuration, feature evidence and Git history. Added the test access guide, feature table and this usage log. |
+
+At runtime MiniLM classifies clauses and ranks menu items. Whisper transcribes speech in the browser. The [commerce service](src/commerce.ts) validates writes and confirmations. No hosted LLM account is required for the default setup.
+
 ## AI search
 
 Ask “Suggest a crispy South Indian crepe under ₹450” and expand the tool trace. MiniLM runs in Twiggy’s server process and scores catalogue dishes against the request. Genie checks dietary restrictions, price, opening status and delivery time independently. Turning off AI search disables clause classification and semantic ranking. Explicit rules and commerce validation stay active. Order approval stays in the commerce service.
@@ -47,6 +88,22 @@ On PowerShell, replace the export line with `$env:DATA_DIR="data/fixture"`. Set 
 Open [the web app](http://127.0.0.1:3030) and choose **Try a demo order**. A fresh demo profile starts in Bengaluru. Use Profile to edit diet, allergens, budget, address or coordinates. Run one server at a time with the embedded database. Ctrl+C closes the database. For an alternative demo with two-minute simulated delivery and a local Ollama server with mistral:latest already installed, replace npm start with `npm run demo`.
 
 The sample command creates independent synthetic data for CI and local demonstrations. Its inventory differs from the hosted catalogue. To use the organizer files, follow [the data notes](data/README.md). For a hosted PostgreSQL instance, set DATABASE_URL before startup. All configuration is read from the process environment. See [.env.example](.env.example).
+
+### Environment configuration
+
+[.env.example](.env.example) lists process variables. The app does not automatically read a copied `.env` file. Set variables in the shell that runs the commands above. For the generated sample, keep `DATA_DIR=data/fixture` through model generation, startup and tests. Switch to `DATA_DIR=data/provisional` for the [privately imported official files](data/README.md).
+
+| Variable | When to set it |
+|---|---|
+| `HOST`, `PORT` | The standalone server defaults to `127.0.0.1` and `3030`. |
+| `PG_DIR` | Optional embedded database directory. The default is `.local/catalogue`. Use a separate directory when switching catalogues. |
+| `DATABASE_URL` or `POSTGRES_URL` | Optional PostgreSQL connection for a hosted server. Leave both unset for local PGlite. |
+| `PUBLIC_URL` | Set the external HTTPS origin for a standalone hosted server. |
+| `SIM_SECONDS` | Optional simulator duration in seconds. Set to `120` for a two-minute walkthrough. |
+| `OLLAMA_MODEL`, `LLM_*`, `FALLBACK_*` | Optional model integrations. Leave unset for the default local encoder. |
+| `INPUT_PER_M`, `OUTPUT_PER_M` | Optional per-million token prices for estimating external model costs. |
+
+For example, before starting the prepared sample server, run `export SIM_SECONDS=120` in Bash or `$env:SIM_SECONDS="120"` in PowerShell. Keep real connection strings and keys in private server environment settings. Never paste them into the template, frontend variables, screenshots or reports.
 
 ## Connect via MCP
 
