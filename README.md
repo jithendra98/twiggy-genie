@@ -47,6 +47,7 @@ This is a retrospective summary of development assistance. The entries group wor
 | 21 Dec 2026 | Codex assisted with data validation, evaluation and deployment | Compared the official archive with the working data, investigated six strict misses and added separate [inventory checks](scripts/inventory.ts). The [report](reports/eval.json) preserves the strict result. |
 | 23 Dec 2026 | Codex audited submission instructions | Checked authentication paths, configuration, feature evidence and Git history. Added the test access guide, feature table and this usage log. |
 | 24 Dec 2026 | Codex checked setup in a fresh checkout | Installed locked dependencies, built the app and compared the generated catalogue with the verified ZIP. Documented how to diagnose a mismatched catalogue before evaluation. |
+| 25 Dec 2026 | Codex prepared a remote MCP client walkthrough | Tested declining a preview and confirming, tracking and cancelling a simulated order with separate evaluation profiles. |
 
 At runtime MiniLM classifies clauses and ranks menu items. Whisper transcribes speech in the browser. The [commerce service](src/commerce.ts) validates writes and confirmations. No hosted LLM account is required for the default setup.
 
@@ -123,6 +124,8 @@ The sample command creates independent synthetic data for CI and local demonstra
 For example, before starting the prepared sample server, run `export SIM_SECONDS=120` in Bash or `$env:SIM_SECONDS="120"` in PowerShell. Keep real connection strings and keys in private server environment settings. Never paste them into the template, frontend variables, screenshots or reports.
 
 ## Connect via MCP
+
+Follow the [interactive Node.js walkthrough](docs/mcp-walkthrough.md) to try all eight tools against the live service. You can decline at preview or explicitly confirm a simulated order that the example immediately cancels.
 
 Use **https://twiggy-genie-eta.vercel.app/mcp** with Streamable HTTP. For a local server use `http://127.0.0.1:3030/mcp`. Opening this endpoint with a browser GET does not initialize an MCP session.
 
