@@ -48,6 +48,7 @@ This is a retrospective summary of development assistance. The entries group wor
 | 23 Dec 2026 | Codex audited submission instructions | Checked authentication paths, configuration, feature evidence and Git history. Added the test access guide, feature table and this usage log. |
 | 24 Dec 2026 | Codex checked setup in a fresh checkout | Installed locked dependencies, built the app and compared the generated catalogue with the verified ZIP. Documented how to diagnose a mismatched catalogue before evaluation. |
 | 25 Dec 2026 | Codex prepared a remote MCP client walkthrough | Tested declining a preview and confirming, tracking and cancelling a simulated order with separate evaluation profiles. |
+| 25 Dec 2026 | Codex refreshed production evidence | Re-ran all 40 official cases and 33 SDK check groups, then verified the recorded revision, case IDs and summary against the run outputs. |
 
 At runtime MiniLM classifies clauses and ranks menu items. Whisper transcribes speech in the browser. The [commerce service](src/commerce.ts) validates writes and confirmations. No hosted LLM account is required for the default setup.
 
@@ -255,7 +256,9 @@ This parser covers the sample vocabulary and common quantity patterns. It cannot
 
 ### Hosted results
 
-The benchmark and SDK audit ran against production revision `8e33819` on 21 December 2026. Latencies cover the full initial streamed chat response from the test client.
+The 40-intent benchmark and remote SDK audit ran on 25 December 2026 against [production revision `7913517`](https://github.com/jithendra98/twiggy-genie/commit/79135173fb98998921d6ae5483eebf3f4cbb8076). Both reports record the revision served by `/health` during testing. Publishing the results creates a later deployment, so its health revision can differ from the tested revision in [the live report](https://twiggy-genie-eta.vercel.app/api/report).
+
+Latencies measure the full initial streamed reply from the test client. The local tests, additional dialogues, browser and bonus checks below are from earlier runs.
 
 | Metric | Result |
 |---|---:|
@@ -267,8 +270,8 @@ The benchmark and SDK audit ran against production revision `8e33819` on 21 Dece
 | Follow-up alternative flows | 11/11 |
 | Detected constraint violations | 0 |
 | Mean tools per initial turn | 2.2 |
-| Mean chat latency | 627.85 ms |
-| P50 / P95 | 415 / 2,182 ms |
+| Mean chat latency | 620.575 ms |
+| P50 / P95 | 408 / 2,197 ms |
 | MiniLM inference events across initial turns | 78 |
 | Model API cost | $0 |
 | Local automated tests | 57/57 |
