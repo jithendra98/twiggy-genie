@@ -40,10 +40,12 @@ try {
   );
   assert(result && !result.order && !result.preview);
   assert(!events.some((x) => ["place_order", "add_to_cart"].includes(x.tool)));
-  assert(
-    events.some((x) => x.usage?.local && x.usage.model.includes("MiniLM")),
-    "Local model did not respond",
-  );
+  for (const task of ["intent classification", "semantic ranking"]) {
+    assert(
+      events.some((x) => x.usage?.local && x.usage.model.includes(task)),
+      "Missing local model task " + task,
+    );
+  }
   assert(
     result.options?.every(
       (d) =>

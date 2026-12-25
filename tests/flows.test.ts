@@ -532,3 +532,63 @@ test("indirect cues, coordinated lists and unsupported allergens", async () => {
   assert(restrictions("allergic to soy and saffron").unknown);
   assert(restrictions("kiwi makes me sick").unknown);
 });
+test("Adverse reactions carry into alternatives even with an intervening conditional", async () => {
+  const { say } = await session();
+  const r = await say(
+    "Order paneer. I break out in hives if I eat milk products",
+  );
+  assert(r.refusal && !r.preview);
+  const alt = await say("yes");
+  assert(
+    alt.options?.length &&
+      alt.options.every((d: any) => !d.allergens.includes("dairy")),
+  );
+});
+test("Spending and serving counts bind to different dimensions", async () => {
+  const { say } = await session();
+  const r = await say("Get me two dosas. My bill must stay strictly below 90");
+  assert(
+    !r.preview || (r.preview.total <= 90 && r.preview.items[0].quantity === 2),
+  );
+  const second = await say(
+    "Order two dosas and one idli. My total budget is strictly 25",
+  );
+  assert(second.unavailable && !second.preview);
+});
+test("Combined suggestion requires consent to add and another to order", async () => {
+  const { say } = await session({ ...profile, budget: 2000 });
+  const r = await say("Show me 2 dosas and an idli");
+  assert(r.clarification && !r.preview);
+  const review = await say("yes");
+  assert(!review.order);
+  assert.equal(review.preview.items.length, 2);
+  assert.equal(
+    review.preview.items.find((d: any) => /dosa/i.test(d.name)).quantity,
+    2,
+  );
+  assert.equal(
+    review.preview.items.find((d: any) => /idli/i.test(d.name)).quantity,
+    1,
+  );
+  await say("no");
+});
+test("Batch writes reject stale revisions, unknown lines and unaffordable totals atomically", async () => {
+  const { say, token } = await session({ ...profile, budget: 2000 });
+  await say("Order a dosa and an idli");
+  const c = await connect(base, token);
+  try {
+    const cart = await runTool(c, "view_cart", {});
+    assert.equal(cart.items.length, 2);
+    const items = cart.items.map((d: any) => ({ dish_id: d.id, quantity: 1 }));
+    for (const args of [
+      { items, expected_revision: cart.revision - 1 },
+      { items: [items[0], { dish_id: "missing", quantity: 1 }] },
+      { items, max_total: 1 },
+    ]) {
+      await assert.rejects(runTool(c, "add_to_cart", args));
+      assert.deepEqual(await runTool(c, "view_cart", {}), cart);
+    }
+  } finally {
+    await c.close();
+  }
+});

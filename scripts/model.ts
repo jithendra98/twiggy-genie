@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { roles } from "../src/intent-roles.ts";
 import { createHash } from "node:crypto";
 import { encoder, baseName } from "../src/semantic.ts";
 const root = "server-build/";
@@ -52,3 +53,11 @@ for (const name of new Set(dishes.map((d) => baseName(d.name))))
   index[name] = await encode(name);
 fs.writeFileSync(root + "index.json", JSON.stringify(index));
 console.log("Encoded", Object.keys(index).length, "distinct dishes");
+const intentVectors: Record<string, number[][]> = {};
+for (const [label, examples] of Object.entries(roles)) {
+  intentVectors[label] = [];
+  for (const description of examples)
+    intentVectors[label].push(await encode(description));
+}
+fs.writeFileSync(root + "roles.json", JSON.stringify(intentVectors));
+console.log("Encoded semantic roles", Object.keys(roles));

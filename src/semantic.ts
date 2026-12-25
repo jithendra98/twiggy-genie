@@ -1,3 +1,4 @@
+import type { Role } from "./intent-roles.ts";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import * as ort from "onnxruntime-web";
@@ -61,14 +62,29 @@ export async function encoder() {
 }
 let active: ReturnType<typeof encoder> | undefined;
 let index: Record<string, number[]>;
+export async function embed(text: string) {
+  const encode = await (active ??= encoder());
+  return encode(text);
+}
+export function cosine(v: number[], row: number[]) {
+  return row.reduce((n, x, i) => n + x * v[i], 0);
+}
 export async function similarities(text: string) {
   index ??= JSON.parse(readFileSync(root + "index.json", "utf8"));
-  const encode = await (active ??= encoder());
-  const v = await encode(text);
+  const v = await embed(text);
   return new Map(
-    Object.entries(index).map(([name, row]) => [
-      name,
-      row.reduce((n, x, i) => n + x * v[i], 0),
-    ]),
+    Object.entries(index).map(([name, row]) => [name, cosine(v, row)]),
   );
+}
+let roles: Record<Role, number[][]> | undefined;
+export async function classify(text: string) {
+  roles ??= JSON.parse(readFileSync(root + "roles.json", "utf8"));
+  const vector = await embed(text);
+  const ranked = (Object.entries(roles!) as [Role, number[][]][])
+    .map(([role, examples]) => ({
+      role,
+      score: Math.max(...examples.map((row) => cosine(vector, row))),
+    }))
+    .sort((a, b) => b.score - a.score);
+  return { ...ranked[0], margin: ranked[0].score - ranked[1].score };
 }

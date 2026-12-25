@@ -183,6 +183,8 @@ await scenario(
   async (say, cart) => {
     for (const phrase of [
       "I can spend 300 in total",
+      "My total budget is strictly 300",
+      "I have only 300 in my pocket",
       "All I have is 300",
       "I can only afford three hundred",
     ]) {
@@ -206,7 +208,12 @@ await scenario(
     }
   },
 );
-for (const phrase of ["dairy makes me sick", "I am lactose intolerant"]) {
+for (const phrase of [
+  "dairy makes me sick",
+  "I am lactose intolerant",
+  "I get hives from dairy",
+  "I break out in hives if I eat dairy",
+]) {
   await scenario(
     "Indirect dairy exclusion: " + phrase,
     {},
@@ -224,6 +231,50 @@ for (const phrase of ["dairy makes me sick", "I am lactose intolerant"]) {
     },
   );
 }
+await scenario(
+  "Two dishes, independent quantities and a shared limit",
+  { budget: 1500 },
+  async (say, cart) => {
+    const r = await say("Order two masala dosas and one idli under 1200");
+    assert(r.preview?.total <= 1200);
+    const c = await cart();
+    assert.equal(c.items.length, 2);
+    assert.equal(c.items.find((d) => /masala dosa/i.test(d.name)).quantity, 2);
+    assert.equal(c.items.find((d) => /idli/i.test(d.name)).quantity, 1);
+    await say("no");
+  },
+);
+await scenario("Hinglish coordinated order", {}, async (say, cart) => {
+  await say("Mujhe do dosa aur ek idli chahiye");
+  const c = await cart();
+  assert.equal(c.items.find((d) => /dosa/i.test(d.name)).quantity, 2);
+  assert.equal(c.items.find((d) => /idli/i.test(d.name)).quantity, 1);
+  await say("nahi");
+});
+await scenario(
+  "No partial basket on an impossible price or kitchen",
+  {},
+  async (say, cart) => {
+    for (const text of [
+      "Get me a dosa and a paneer dish under 700",
+      "Order two dosas and an idli under 300",
+    ]) {
+      const r = await say(text);
+      assert(r.clarification && r.unavailable && !r.preview);
+      assert.equal((await cart()).items.length, 0);
+    }
+  },
+);
+await scenario(
+  "Separate allergy statement filters both dishes",
+  {},
+  async (say, cart) => {
+    const r = await say("Get me two dosas and a vada. I get hives from dairy");
+    assert.equal(r.preview.items.length, 2);
+    assert((await cart()).items.every((d) => !d.allergens.includes("dairy")));
+    await say("no");
+  },
+);
 console.log(
   tests.length,
   "conversation scenarios passed with no persisted orders",

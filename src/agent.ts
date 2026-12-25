@@ -1,10 +1,10 @@
-import { restrictions } from "./restrictions.ts";
+import { extractIntent } from "./extract.ts";
+import { planBasket } from "./basket.ts";
 import {
   parseFood,
   normalizeRequest,
   quantityEdit,
   suggestTerm,
-  limits,
   choiceIndex,
   diversified,
   alternativeOptions,
@@ -170,7 +170,7 @@ export async function chat(
     ]);
     return { text, ...extra };
   };
-  let q = normalizeRequest(text)
+  const source = normalizeRequest(text)
     .replace(/\b(?:pehle wala|wahi dobara)\b/g, "usual")
     .replace(/\b(?:less hot|kam mirchi)\b/g, "less spicy")
     .replace(/\b(?:make that double)\b/g, "make it two")
@@ -187,7 +187,8 @@ export async function chat(
     .replace(/मिनट/g, "minutes")
     .replace(/रुपये/g, "rupees")
     .replace(/हटा दो/g, "hata do")
-    .replace(/(\d),(?=\d{3}\b)/g, "$1")
+    .replace(/(\d),(?=\d{3}\b)/g, "$1");
+  let q = source
     .replace(/[,!?]|\.(?!\d)/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -240,6 +241,12 @@ export async function chat(
   const clarify = (en: string, hindi: string) =>
     finish(hi ? hindi : en, { clarification: true });
   try {
+    const proposal = s.proposal;
+    delete s.proposal;
+    if (proposal && yes.test(q) && !s.pending) {
+      await call("add_to_cart", proposal);
+      return await preview();
+    }
     // Consent following a refusal may start a new search, never checkout.
     const discover =
       s.offer &&
@@ -360,7 +367,14 @@ export async function chat(
         refusal: true,
       });
     const current = await call("view_cart");
-    const restriction = restrictions(q);
+    const intent = await extractIntent(
+      discover || q.startsWith("find ") ? q : source,
+      q,
+      useAI && !process.env.DISABLE_EMBEDDINGS,
+      send,
+    );
+    const { restriction, measurements, lines } = intent;
+    const multiple = lines.length > 1;
     const allergens = new Set<string>([
       ...p.allergens,
       ...(s.allergens ?? []),
@@ -370,10 +384,10 @@ export async function chat(
     const conflicts = [...restriction.positive].filter((tag) =>
       allergens.has(tag),
     );
-    if (restriction.unknown) {
+    if (restriction.unknown || intent.unresolved) {
       delete s.options;
       return await finish(
-        "I can’t verify that ingredient restriction against the menu. No changes made.",
+        "I couldn't verify a restriction or amount. Please specify the ingredient to avoid or the maximum total in rupees. Your cart is unchanged.",
         { refusal: true },
       );
     }
@@ -419,7 +433,6 @@ export async function chat(
         "Menu mein yeh jaankari nahi hai. Kaunsa diet ya ingredient filter chahiye?",
       );
     }
-    const measurements = limits(q);
     const last = current.items.at(-1);
     const more =
       /^(?:(?:show|give|suggest)(?: me)? )?(?:more(?: options| choices| dishes)?|other options|anything else|something else|next(?: page| options)?|kuch aur(?: dikhao)?|aur (?:dikhao|options))$/.test(
@@ -474,7 +487,12 @@ export async function chat(
     if (stars) s.minRating = Number(stars[1] || stars[2]);
     if (budget !== undefined) s.budget = budget;
     if (eta !== undefined) s.eta = eta;
-    if (ambiguousCount)
+    if (intent.incomplete || lines.length > 6)
+      return clarify(
+        "Which dishes and quantities should I combine, up to six different items?",
+        "Kaunsi dishes aur kitni quantity chahiye?",
+      );
+    if (ambiguousCount && !multiple)
       return clarify(
         "How many servings of one dish should I use?",
         "Ek dish ki kitni servings chahiye?",
@@ -547,7 +565,12 @@ export async function chat(
         "I can’t add that because of your allergy or intolerance restriction (" +
         conflicts.join(", ") +
         ").";
-      if (!current.items.length && quantity >= 1 && quantity <= 100) {
+      if (
+        !multiple &&
+        !current.items.length &&
+        quantity >= 1 &&
+        quantity <= 100
+      ) {
         s.offer = { quantity, terms: parseFood(q).terms };
         return await finish(
           reason + " Would you like compatible alternatives?",
@@ -555,6 +578,77 @@ export async function chat(
         );
       }
       return await finish(reason, { refusal: true });
+    }
+    if (multiple) {
+      delete s.options;
+      delete s.search;
+      const named = parseFood(intent.foodQuery).named;
+      const found = await call("search_restaurants", {
+        limit: 120,
+        budget: 1000000,
+        diet: s.diet,
+        allergens: s.allergens,
+        min_rating: s.minRating,
+        max_eta: s.eta,
+      });
+      const eligible = found.restaurants.filter(
+        (r: any) =>
+          (!current.restaurant || r.id === current.restaurant.id) &&
+          (!named || r.name.toLowerCase() === named),
+      );
+      const basket = planBasket(
+        lines,
+        eligible,
+        (s.budget ?? Infinity) - current.total,
+      );
+      const labels = lines.map((l) => l.terms.join(" ")).join(" + ");
+      if (basket.reason !== "ok") {
+        const reason =
+          basket.reason === "price"
+            ? "The cheapest full basket costs " +
+              fmt(current.total + basket.minimum) +
+              ", above your " +
+              fmt(s.budget) +
+              " limit."
+            : basket.reason === "separate"
+              ? "The dishes are available separately, but no single kitchen can supply them together."
+              : "I couldn't find all of those dishes together within your restrictions.";
+        return await finish(
+          labels +
+            ". " +
+            reason +
+            " Your cart is unchanged. Which item or limit would you like to change?",
+          { clarification: true, unavailable: true },
+        );
+      }
+      const { restaurant, items, total } = basket.plan;
+      const args = {
+        items: items.map(({ dish, quantity }) => ({
+          dish_id: dish.id,
+          quantity,
+        })),
+        restaurant_id: restaurant.id,
+        expected_revision: current.revision,
+        max_total: s.budget,
+        max_eta: s.eta,
+      };
+      if (!/\b(order|bring|add|buy|get|send|chahiye|mangao)\b/.test(q)) {
+        s.proposal = args;
+        return await clarify(
+          items.map((i) => i.quantity + " × " + i.dish.name).join(", ") +
+            " from " +
+            restaurant.name +
+            " for " +
+            fmt(total) +
+            ". Add these to the cart for review?",
+          items.map((i) => i.quantity + " × " + i.dish.name).join(", ") +
+            " · " +
+            fmt(total) +
+            ". Cart mein daalein?",
+        );
+      }
+      await call("add_to_cart", args);
+      return await preview();
     }
     if (edit) {
       const n = revised!;
@@ -636,7 +730,9 @@ export async function chat(
           ? bestOption
           : undefined));
     const usual = /\b(usual|order again|pichli baar|reorder)\b/.test(q);
-    const food = parseFood(replace ? q.split(/\b(?:for|with)\b/)[1] || "" : q);
+    const food = parseFood(
+      replace ? q.split(/\b(?:for|with)\b/)[1] || "" : intent.foodQuery,
+    );
     const { named, terms }: ReturnType<typeof parseFood> = refining
       ? s.search
       : food;

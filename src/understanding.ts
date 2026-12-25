@@ -80,7 +80,10 @@ function isPrice(left: string, right: string, value: number) {
   // The cart permits at most 100 servings. "For 2" is a count, "for 300" a price.
   return moneyLabel.test(left) || (value > 100 && /\bfor$/.test(left));
 }
-export function limits(q: string) {
+export function limits(
+  q: string,
+  extraPrice?: (left: string, right: string, value: number) => boolean,
+) {
   const deadlines: number[] = [],
     prices: number[] = [];
   const remaining = q
@@ -98,7 +101,11 @@ export function limits(q: string) {
     .replace(/\b\d+(?:\.\d+)?\b/g, (raw, index, input) => {
       const left = input.slice(0, index).trim().replace(/[:=]$/, "").trim();
       const right = input.slice(index + raw.length).trim();
-      if (!isPrice(left, right, Number(raw))) return raw;
+      if (
+        !isPrice(left, right, Number(raw)) &&
+        !extraPrice?.(left, right, Number(raw))
+      )
+        return raw;
       prices.push(Number(raw));
       return " ";
     })

@@ -97,9 +97,15 @@ export const tools = {
   },
   add_to_cart: {
     description:
-      "Add dish_id and quantity (default 1). Use set, remove, replace (with replace_dish_id for old item) or clear. Ask before replacing a restaurant cart. Optional max_total and max_eta enforce request limits.",
+      "Add dish_id and quantity (default 1), or pass items with dish_id and quantity to add multiple dishes atomically from one restaurant. Use set, remove, replace (with replace_dish_id for old item) or clear. Ask before replacing a restaurant cart. Optional max_total and max_eta enforce request limits.",
     input: z.object({
       dish_id: key.optional(),
+      items: z
+        .array(z.object({ dish_id: key, quantity: qty }).strict())
+        .min(1)
+        .max(12)
+        .optional(),
+      expected_revision: z.number().int().nonnegative().optional(),
       restaurant_id: key.optional(),
       quantity: qty.optional(),
       action: z
@@ -377,12 +383,39 @@ async function execute(t: DB, u: User, name: Tool, a: any) {
   }
   if (name === "view_cart") return cart(u);
   if (name === "add_to_cart") {
+    if (a.expected_revision !== undefined)
+      ensure(a.expected_revision === u.revision, "CART_CHANGED");
+    if (a.items)
+      ensure(
+        a.action === "add" &&
+          !a.dish_id &&
+          !a.replace_dish_id &&
+          a.quantity === undefined,
+        "INVALID_BATCH",
+      );
     if (a.action === "clear") return saveCart(t, u, []);
     ensure(
       !u.cart.some((l) => l.member),
       "GROUP_LOCKED",
       "Clear the group checkout before editing.",
     );
+    if (a.items) {
+      const lines = u.cart.map((line) => ({ ...line }));
+      for (const item of a.items) {
+        const d = byDish.get(item.dish_id);
+        ensure(d, "DISH_NOT_FOUND");
+        validate(byRest.get(a.restaurant_id ?? d.restaurant_id), d, p);
+        const old = lines.find((line) => line.dish_id === d.id);
+        if (old) old.quantity = qty.parse(old.quantity + item.quantity);
+        else lines.push({ dish_id: d.id, quantity: item.quantity });
+      }
+      // saveCart checks the entire basket, including one restaurant per cart.
+      // All writes and preview invalidation roll back on any failed limit.
+      const c = await saveCart(t, u, lines);
+      ensure(c.total <= (a.max_total ?? Infinity), "BUDGET_EXCEEDED");
+      ensure(c.eta_minutes <= (a.max_eta ?? Infinity), "ETA_EXCEEDED");
+      return c;
+    }
     const d = byDish.get(a.dish_id);
     ensure(d, "DISH_NOT_FOUND");
     const lines = u.cart.filter(
