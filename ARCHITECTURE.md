@@ -7,7 +7,7 @@ flowchart LR
   A[External assistant] -->|Bearer| M
   W[React app] -->|HTTP cookie| E[Express]
   E --> G[Genie orchestrator]
-  G -->|semantic ranking| S[Local MiniLM encoder]
+  G -->|intent classification and ranking| S[Local MiniLM encoder]
   G -->|optional slot extraction| L[Optional model adapter]
   G --> C[Official MCP client]
   E -->|UI tool buttons| C
@@ -64,6 +64,14 @@ The server maintains conversation state and serializes chat turns per user in a 
 
 An ambiguous referent prompts one clarification. If no result matches, the agent can present alternatives and waits for a choice. Explicit limits block overspending. Changes to amounts require renewed approval. Preference memory ranks items across up to 20 delivered orders in the latest 25 records. Repeated choices accumulate weight with a discount for older orders. The selected dish is rechecked against the current menu and restrictions. Memory is opt-out. Character bigram TF-IDF over the catalogue proposes spelling corrections. Confirming a correction opens a search. It cannot place an order. New chat resets temporary constraints and leaves the cart in place. The assistant is not a general translator. Unusual language or unsupported food vocabulary can require rephrasing.
 
+### Extracting constraints and combining dishes
+
+[The extractor](src/extract.ts) splits the request into clauses and compares their normalized MiniLM vectors with [descriptions of four roles](src/intent-roles.ts). It uses the highest cosine score and its margin over the next role. These scores are heuristics. The model can flag a possible food reaction, identify a spending statement or prompt clarification. Ingredient aliases, amounts and dish names still have to come from the text and catalogue. The per-turn cache bounds model work to twelve distinct spans for classification. Explicit parsing remains available if the model fails.
+
+For two to six named items, [the basket planner](src/basket.ts) builds one table per eligible kitchen. Each bit marks a requested line that has been filled. For each menu entry the planner can skip it or use it for one matching line. For each subset it retains the lowest subtotal, using the sum of dish ratings to break ties. This takes at most 64 subsets per menu and considers the existing cart total. An impossible combination leaves the cart unchanged.
+
+A suggested basket requires consent to add before checkout. The MCP tool `add_to_cart` accepts an optional `items` array of dish IDs and quantities together with `expected_revision`. Commerce checks the snapshot under a user lock, validates each item and saves the whole cart in a single transaction. A failed check rolls back all changes. A successful batch still requires a fresh checkout preview.
+
 ## ETA, prices and delivery
 
 Distances use Haversine with Earth radius 6,371 km. Travel time is rounded up at an assumed 20 km/h. Preparation is the slowest item in a single restaurant cart. The default destination is a fixed city center unless the user supplies both coordinates. Users can select browser geolocation with permission or enter the delivery coordinates manually. The address string alone is not geocoded. Prices are in rupees rounded to paise precision. No invented tax, fee or discount is applied.
@@ -81,7 +89,7 @@ Cart writes and checkout use database transactions across instances. Conversatio
 1. During the build, scripts/model.ts verifies a pinned ONNX model and vocabulary by SHA-256. It embeds each distinct dish name after removing the serving-size suffix. The index never uses restaurant descriptions or evaluation prompts.
 2. src/semantic.ts tokenizes the request with WordPiece, truncates to 64 tokens including special tokens, runs one CPU WebAssembly thread, mean-pools the hidden states and normalizes the vector. The function reuses the session and catalogue index on warm requests.
 3. src/agent.ts uses cosine similarity alongside rating, price, delivery time, spice and recent preferences. Exact food constraints and profile restrictions filter candidates. Explicit cheapest, fastest and rating requests set the primary sort. Fuzzy semantic suggestions require the user to choose before a cart mutation.
-4. Confirmation, quantity and follow-up actions bypass embedding when the choice is already known. Commerce revalidates all writes and owns the single-use confirmation transaction. A model failure leaves catalogue search available and produces a visible notice. The dedicated inference test checks for a real model event so fallback alone cannot pass it.
+4. Explicit confirmation uses the pending preview. Quantity and follow-up messages can still require clause classification. Commerce revalidates all writes and owns the single-use confirmation transaction. A model failure leaves catalogue search available and produces a visible notice. The dedicated inference test checks for a real model event so fallback alone cannot pass it.
 
 ## Voice and conversation state
 

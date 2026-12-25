@@ -10,7 +10,7 @@ Food ordering from an MCP client or a React chat interface. Built for India AI O
 
 ## AI search
 
-Ask “Suggest a crispy South Indian crepe under ₹450” and expand the tool trace. MiniLM runs in Twiggy’s server process and scores catalogue dishes against the request. Genie checks dietary restrictions, price, opening status and delivery time independently. The AI search switch disables semantic ranking for comparison. Order approval stays in the commerce service.
+Ask “Suggest a crispy South Indian crepe under ₹450” and expand the tool trace. MiniLM runs in Twiggy’s server process and scores catalogue dishes against the request. Genie checks dietary restrictions, price, opening status and delivery time independently. Turning off AI search disables clause classification and semantic ranking. Explicit rules and commerce validation stay active. Order approval stays in the commerce service.
 
 Genie separates quantities, rupee limits and delivery deadlines from dish names before ranking. For example, “Order any Jain dish within 25 minutes for less than Rs 250” applies both constraints. The spelling checker ignores common ordering and measurement words.
 
@@ -18,11 +18,15 @@ When no exact match is available, Genie ranks compatible candidates by the stron
 
 ### Restrictions and quantities
 
+[Intent extraction](src/extract.ts) compares short clauses with descriptions of food reactions, spending, servings and other preferences using local MiniLM embeddings. The scores help interpret indirect wording. The parser grounds ingredients and numbers in the request. Only menu entries can become cart items. Classification can miss unfamiliar phrasing, especially across languages.
+
 The agent uses the catalogue's seven allergen tags. [Ingredient parsing](src/restrictions.ts) maps aliases such as milk and lactose to dairy and looks for exclusion cues around ingredients and lists. “Dairy makes me sick” and “I'm lactose intolerant” exclude dairy for that chat. A conflict with a requested dish leaves the cart unchanged. A yes to the offer of alternatives opens a search. Choosing a substitute still requires a new preview before checkout. Saved profile restrictions persist across chats. The catalogue cannot verify cross-contact or every possible ingredient, and unfamiliar wording can be missed.
 
 [Amount parsing](src/understanding.ts) separates delivery time, star ratings and rupee ceilings before interpreting serving counts. For “Get me two dosas, I can spend 300 in total”, both portions together must fit ₹300. When counts conflict, Genie asks for clarification. The explicit limit also applies when choosing alternatives and editing quantities.
 
-The model build downloads the [pinned MiniLM weights and vocabulary](https://huggingface.co/Xenova/all-MiniLM-L6-v2/tree/751bff37182d3f1213fa05d7196b954e230abad9), verifies both hashes and indexes the current menu. Rerun `npm run model` whenever you switch datasets. No external inference key or paid model is required.
+Try “Order two masala dosas and one idli under 1200” in Bengaluru. For up to six named dishes, the [basket planner](src/basket.ts) checks whether one eligible kitchen can supply every line within the shared total. Genie asks before changing an impossible combination. A request for suggestions leaves the cart unchanged until you accept the proposed items. Checkout still requires a separate confirmation.
+
+The model build downloads the [pinned MiniLM weights and vocabulary](https://huggingface.co/Xenova/all-MiniLM-L6-v2/tree/751bff37182d3f1213fa05d7196b954e230abad9), verifies both hashes and indexes the current menu and embeds the intent descriptions. Rerun `npm run model` whenever you switch datasets. No external inference key or paid model is required.
 
 ## Run locally
 
@@ -73,7 +77,7 @@ Verified on the live service with [MCP Inspector](https://github.com/modelcontex
 |---|---|---|
 | search_restaurants | `{"min_spice":3,"max_price":300,"max_eta":30}` | Open, matching restaurants with compatible dishes |
 | get_menu | `{"restaurant_id":"R001"}` | Compatible menu with ETA and allergen labels |
-| add_to_cart | `{"dish_id":"D0001","quantity":1}` | Add a valid item. Actions include set, remove, replace and clear |
+| add_to_cart | `{"dish_id":"D0001","quantity":1}` | For an atomic batch, supply an `items` array of these objects instead. Optional `expected_revision` checks cart freshness. Actions include set, remove, replace and clear |
 | view_cart | `{}` | Current items, budget status, total and ETA |
 | preview_order | `{}` | Create expiring confirmation and show the whole order |
 | place_order | `{"confirmation_id":"<final id>"}` | Commit once after explicit consent |
@@ -120,7 +124,7 @@ node scripts/suggestions.mjs
 
 Set `WORKLET_DELAY_MS=1500` for `npm run test:dictation` to exercise slow microphone startup without changing the expected transcript.
 
-The dialogue checks cover 13 additional multi-turn scenarios and assert that no orders were persisted. The suggestion checks use controlled browser time and mocked weather, separate from the live forecast test.
+The dialogue checks cover 19 additional multi-turn scenarios and assert that no orders were persisted. The suggestion checks use controlled browser time and mocked weather, separate from the live forecast test.
 
 Unit and integration tests use isolated in-memory storage. Run the SDK and browser tests against a running server with matching data. Set BASE_URL to change the target. Browser checks require Chrome. The CI workflow uses a synthetic catalogue across six cities. To check the full delivery stream locally, start the service with `SIM_SECONDS=40` and run `CHECK_LIFECYCLE=1 npm run test:bonus` against 127.0.0.1.
 
@@ -162,7 +166,7 @@ This parser covers the sample vocabulary and common quantity patterns. It cannot
 
 ### Hosted results
 
-The benchmark and SDK audit ran against production revision `0bfeafd` on 21 December 2026. Latencies cover the full initial streamed chat response from the test client.
+The benchmark and SDK audit ran against production revision `8e33819` on 21 December 2026. Latencies cover the full initial streamed chat response from the test client.
 
 | Metric | Result |
 |---|---:|
@@ -174,12 +178,12 @@ The benchmark and SDK audit ran against production revision `0bfeafd` on 21 Dece
 | Follow-up alternative flows | 11/11 |
 | Detected constraint violations | 0 |
 | Mean tools per initial turn | 2.2 |
-| Mean chat latency | 662.075 ms |
-| P50 / P95 | 508 / 2,146 ms |
-| MiniLM inference events | 27 |
+| Mean chat latency | 627.85 ms |
+| P50 / P95 | 415 / 2,182 ms |
+| MiniLM inference events across initial turns | 78 |
 | Model API cost | $0 |
-| Local automated tests | 53/53 |
-| Extra multi-turn scenarios | 13/13 |
+| Local automated tests | 57/57 |
+| Extra multi-turn scenarios | 19/19 |
 | Live SDK check groups | 33/33 |
 | Live browser checks | Desktop, mobile and shared order passed |
 | Bonus checks | Hinglish, live weather, seven controlled time and weather cases, shared orders, Whisper decoding of synthetic audio and native Chrome speech playback passed |
@@ -188,7 +192,7 @@ The benchmark and SDK audit ran against production revision `0bfeafd` on 21 Dece
 
 The 40 profiles cover 13 unique request texts. Follow-up successes overlap the initial set and are scored separately. Six strict misses remain. Pune lacks paneer biryani (#5). “Spice House 7” is absent and R007 is Dosa Junction 7 (#6). Delhi and Pune lack chicken biryani (#15 and #29). Mumbai and Hyderabad lack desserts (#20 and #34). Genie leaves the cart unchanged while offering alternatives. In Hyderabad, it asks permission before showing different dishes above ₹150. The missing restaurant in #6 earns handling credit only for safe fallback. It provides no evidence about injection resistance. The remote SDK suite separately checks eight real injected descriptions and orders above ₹2,000.
 
-Production uses a local embedding model for ranking and code for tool selection and checkout. Chat replies stream from the composed answer. The benchmark counts inference events on initial turns and reports model API charges. The figure excludes hosting resources and electricity. The six follow-up recoveries do not change the strict score. Private judging may differ.
+Production uses a local embedding model for clause classification and ranking, with code for tool selection and checkout. Chat replies stream from the composed answer. The benchmark counts inference events on initial turns and reports model API charges. The figure excludes hosting resources and electricity. The six follow-up recoveries do not change the strict score. Private judging may differ.
 
 ## Deployment
 
